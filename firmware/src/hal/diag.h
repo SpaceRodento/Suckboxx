@@ -12,10 +12,15 @@
 //   win, n, seq        ikkunan numero, näytteet (~100) ja viimeinen seq
 //   fs                 mitattu näytetaajuus, Hz (ikkunan aukottomista väleistä)
 //   dev_us, lag_us     ikkunan suurin |väli - 1000 µs| ja suurin myöhästyminen tahdista
-//   late, gaps         kumulatiiviset: myöhässä > kLateUs setupin jälkeen, seq-aukkoihin
-//                      jääneet näytteet
-//   late_boot          kumulatiivinen: myöhässä > kLateUs setupin aikana (procBootDone)
-//   q_drop, skipped    kumulatiiviset: jono täynnä, kiinnioton sijaan ohitetut jaksot
+//   late, gaps         kumulatiiviset setupin jälkeen (procBootDone): myöhässä > kLateUs,
+//                      seq-aukkoihin jääneet näytteet
+//   q_drop, skipped    kumulatiiviset setupin jälkeen: jono täynnä, kiinnioton sijaan
+//                      ohitetut jaksot
+//   late_boot, gaps_boot, q_drop_boot, skipped_boot
+//                      samat setupin aikana (ennen procBootDone()a). Luokittelu
+//                      havaintohetken mukaan, rajan ylittävä tapahtuma on
+//                      ajonaikainen (core/boot_phase.h). Sarjalokissa
+//                      kaynn=myoh/aukot/pudot/ohit.
 //   hx_bad             kumulatiivinen: HX710B-luku hylätty (DOUT ei vapautunut)
 //   q_peak, q_len      ikkunan jonohuippu ja jonon koko
 //   read_us            [ka, max] lähteen lukuaika ikkunassa

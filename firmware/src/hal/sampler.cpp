@@ -11,7 +11,9 @@
 
 #include <atomic>
 
+#include "core/boot_phase.h"
 #include "hal/hal_config.h"
+#include "hal/proc_task.h"
 #include "hx710b.h"
 
 // vTaskDelayUntil(&wake, 1) = 1 ms vain, jos tick on 1 kHz (sdkconfig CONFIG_FREERTOS_HZ).
@@ -208,7 +210,12 @@ TaskHandle_t g_task = nullptr;
 
 std::atomic<uint32_t> g_queue_drops{0};
 std::atomic<uint32_t> g_skipped{0};
+std::atomic<uint32_t> g_queue_drops_boot{0};
+std::atomic<uint32_t> g_skipped_boot{0};
 std::atomic<uint32_t> g_hx_bad{0};
+// Käynnistyksen salpa (core/boot_phase.h): vain sampler-taski käyttää. Raja
+// luetaan acquire-latauksella vain siihen asti, kunnes salpa aukeaa.
+BootPhase g_phase;
 
 // Simulaattorin postilaatikko: asettaja (mikä tahansa taski) kirjoittaa mutexin
 // alla, sampler poimii try-lockilla (xSemaphoreTake(..., 0)) eikä siis koskaan
@@ -260,6 +267,9 @@ void samplerLoop(void*) {
   for (;;) {
     const int64_t t0 = esp_timer_get_time();
     const int64_t lag = t0 - ideal_us;
+    // Ohitus ja pudotus luokitellaan herätyshetken mukaan (sama kello kuin
+    // SampleMsg::t_us): ennen rajaa alkanut, sen jälkeen havaittu ohitus on ajonaikainen.
+    const bool booting = g_phase.booting(bootMark(), static_cast<uint32_t>(t0));
     if (lag >= static_cast<int64_t>(kCatchUpMaxUs)) {
       // Jäätiin jälkeen (flash-operaatio pysäytti ytimen, pitkä keskeytys).
       // Jaksot wake..nyt (tämäkin) jäävät ilman näytettä: seq hyppää niiden yli,
@@ -269,7 +279,7 @@ void samplerLoop(void*) {
       const TickType_t now_tick = xTaskGetTickCount();
       const uint32_t missed = static_cast<uint32_t>(now_tick - wake) + 1;
       seq += missed;
-      g_skipped.fetch_add(missed, std::memory_order_relaxed);
+      (booting ? g_skipped_boot : g_skipped).fetch_add(missed, std::memory_order_relaxed);
       wake = now_tick;
       vTaskDelayUntil(&wake, 1);
       ideal_us = esp_timer_get_time();
@@ -286,7 +296,7 @@ void samplerLoop(void*) {
     m.t_us = static_cast<uint32_t>(t0);
     m.lag_us = sat16(lag);
     if (xQueueSend(g_queue, &m, 0) != pdTRUE) {
-      g_queue_drops.fetch_add(1, std::memory_order_relaxed);
+      (booting ? g_queue_drops_boot : g_queue_drops).fetch_add(1, std::memory_order_relaxed);
     }
 
     ideal_us += kSamplePeriodUs;
@@ -330,6 +340,10 @@ const AdcInfo& samplerAdcInfo() { return g_adc_info; }
 void samplerCounters(SamplerCounters& out) {
   out.queue_drops = g_queue_drops.load(std::memory_order_relaxed);
   out.skipped = g_skipped.load(std::memory_order_relaxed);
+  // Laskurit ovat toisistaan riippumattomia ja vain kasvavia: relaxed riittää
+  // (lukija voi nähdä toisen jo kasvaneena ja toisen ei, ero korjautuu seuraavalla luvulla).
+  out.queue_drops_boot = g_queue_drops_boot.load(std::memory_order_relaxed);
+  out.skipped_boot = g_skipped_boot.load(std::memory_order_relaxed);
   out.hx_bad = g_hx_bad.load(std::memory_order_relaxed);
 }
 

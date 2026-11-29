@@ -38,9 +38,13 @@ struct SampleMsg {
 };
 
 // Kumulatiiviset laskurit käynnistyksestä. Vain sampler-taski kirjoittaa.
+// queue_drops ja skipped laskevat procBootDone()n jälkeen havaitut, *_boot sitä
+// ennen havaitut (herätyshetken t0 mukaan, core/boot_phase.h).
 struct SamplerCounters {
   uint32_t queue_drops = 0;  // jono täynnä -> kehys pudotettu (seq-aukko)
   uint32_t skipped = 0;      // jaksot, jotka ohitettiin kiinnioton sijaan (seq-aukko)
+  uint32_t queue_drops_boot = 0;
+  uint32_t skipped_boot = 0;
   uint32_t hx_bad = 0;       // HX710B: DOUT ei vapautunut lukemisen jälkeen (hx710b.h)
 };
 
