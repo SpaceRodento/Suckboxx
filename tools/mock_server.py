@@ -612,9 +612,16 @@ class StatusMachine:
         self.configure(cfg)
 
     def configure(self, cfg):
+        # Letkuvian hystereesin muisti säilyy, jos letkuvian rajat eivät muutu
+        # (status.h configure, S12): masterin vaihto ei muuta letkun tilaa.
+        old = getattr(self, "p", None)
+        keep = (old is not None and old["hose_off_kpa"] == cfg["hose_off_kpa"]
+                and old["hose_hyst_kpa"] == cfg["hose_hyst_kpa"])
+        latched = list(self.hose_latched) if keep else [False] * KCH
         self.p = dict(cfg)
         self.master = int(cfg["master"]) if int(cfg["master"]) < KCH else 0
         self.reset()
+        self.hose_latched = latched
 
     def reset(self):
         self.last_t = None
@@ -715,9 +722,10 @@ class StatusMachine:
             elif not others:
                 cond[i] = "idle"
             elif (abs(c["level"]) < p["hose_off_kpa"] + (p["hose_hyst_kpa"] if self.hose_latched[i] else 0.0)
-                  and now - self.lost_since[i] >= self.HOSE_HOLD_S):
+                  and (self.hose_latched[i] or now - self.lost_since[i] >= self.HOSE_HOLD_S)):
                 # Rivi 6 pitoajan jälkeen: käynnistyksessä ja sammutuksessa kanavat saavat ja
                 # menettävät pulssin eri sykleillä (WP-2c). Poistuminen hystereesillä (WP-9).
+                # Muistissa oleva kanava on jo täyttänyt pitoajan (configure, S12).
                 cond[i] = "hose"
             elif now - self.lost_since[i] >= p["off_hold_s"]:
                 cond[i] = "blocked"

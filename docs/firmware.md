@@ -351,7 +351,7 @@ struct StatusInput {
 };
 class StatusMachine {
  public:
-  void configure(const StatusParams& p);   // nollaa ajastimet
+  void configure(const StatusParams& p);   // nollaa ajastimet (ei letkun hystereesimuistia, S12)
   void reset();
   StatusResult update(const StatusInput& in);   // ~20 Hz
 };
@@ -406,7 +406,9 @@ WP-4:n käytöksen hystereesille ja suodatukselle.
   tai pulssi palaa. Ennen rajalla oleva taso vaihtoi otsikkoa "ei alipainetta" ↔ "ei pulssia"
   ~1,5 Hz (EngineSim 701 / 8 × 60 s) ja `off_hold_s`:n sisällä VIKA ↔ "Odota". Taso-EMA:n
   vaihteluväli 0,024 / 0,047 kPa (2 / 4 mV RMS). Anturivian aika ei ole pulssittomuutta: pito-
-  ajat alkavat alusta, kun anturi toipuu.
+  ajat alkavat alusta, kun anturi toipuu. Hystereesin muisti säilyy `configure()`n yli
+  (masterin vaihto tai muu asetusmuutos), ellei `hose_off_kpa` tai `hose_hyst_kpa` muutu, eikä
+  muistissa olevalta kanavalta vaadita `kHoseHoldS`:ää uudelleen (S12, 29.11.2026).
 - Rivi 5, `drift_tau_s` = 0,5 s: rpm suodatetaan (EMA, first-order hold) ennen ikkunan
   vertailua. Tasaisella rampilla erotus on sama kuin ilman suodatusta, joten raja 50 rpm / 2 s
   ei siirry. Väärät liput (8 siementä × 60 s): 1500 rpm / 3 % jitter 2,4 % → 0,12 %, 3000 rpm /
