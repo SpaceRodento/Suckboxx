@@ -80,10 +80,9 @@ constexpr uint32_t kTickMs = 50;  // §4.9: tick 20 Hz
 ProcWindow g_window;  // mutexin alla
 PeriodAcc g_period;   // mutexin alla
 
-// Käynnistyksen raja (procBootDone, loopTask): aika kirjoitetaan ennen lippua
-// (release), käsittelytaski lukee lipun ensin (acquire).
-uint32_t g_boot_done_us = 0;
-std::atomic<bool> g_boot_done{false};
+// Käynnistyksen raja (procBootDone, loopTask). Lukijat: tämä taski ja sampler
+// (bootMark()). Muistijärjestys ja salpa: core/boot_phase.h.
+BootMark g_boot_mark;
 
 // Käsittelytaskin oma tila
 WindowAcc g_acc;
@@ -92,16 +91,19 @@ uint32_t g_last_seq = 0;
 uint32_t g_last_t_us = 0;
 uint32_t g_late = 0;
 uint32_t g_late_boot = 0;
-// Tosi, kunnes ensimmäinen rajan jälkeen otettu näyte tulee. Jono on FIFO,
-// joten sen jälkeen kaikki näytteet ovat rajan jälkeen; lukitus pitää t_us-
-// vertailun kiertoturvallisena (32 bittiä kiertää 71 min:ssa, ero ±35 min).
-bool g_booting = true;
+// Salpa: käynnistystä, kunnes ensimmäinen rajan jälkeen otettu näyte tulee.
+// Jono on FIFO, joten sen jälkeen kaikki näytteet ovat rajan jälkeen.
+BootPhase g_phase;
 uint32_t g_gaps = 0;
+uint32_t g_gaps_boot = 0;
 uint32_t g_windows = 0;
 bool g_led = false;
 
 void onSample(const SampleMsg& m) {
   const uint32_t seq = m.frame.seq;
+  // Aukko ja myöhästyminen luokitellaan tämän näytteen aikaleiman mukaan: rajan
+  // ylittävä aukko (viimeinen näyte ennen rajaa, seuraava sen jälkeen) on ajonaikainen.
+  const bool booting = g_phase.booting(g_boot_mark, m.t_us);
   if (g_have_last) {
     const int32_t d = static_cast<int32_t>(seq - g_last_seq);
     if (d == 1) {
@@ -112,7 +114,8 @@ void onSample(const SampleMsg& m) {
       const uint32_t adev = static_cast<uint32_t>(dev < 0 ? -dev : dev);
       keepMax(g_acc.dev_max_us, static_cast<uint16_t>(adev > 65535u ? 65535u : adev));
     } else if (d > 1) {
-      g_gaps += static_cast<uint32_t>(d - 1);  // pudotus (jono täynnä) tai ohitettu jakso
+      // pudotus (jono täynnä) tai ohitettu jakso
+      (booting ? g_gaps_boot : g_gaps) += static_cast<uint32_t>(d - 1);
     }
     // d <= 0: seq ei kasvanut (ei pitäisi tapahtua) -> väliä ei lasketa
   }
@@ -120,12 +123,8 @@ void onSample(const SampleMsg& m) {
   g_last_seq = seq;
   g_last_t_us = m.t_us;
 
-  if (g_booting && g_boot_done.load(std::memory_order_acquire) &&
-      static_cast<int32_t>(m.t_us - g_boot_done_us) >= 0) {
-    g_booting = false;
-  }
   if (m.lag_us > kLateUs) {
-    if (g_booting) {
+    if (booting) {
       ++g_late_boot;
     } else {
       ++g_late;
@@ -164,6 +163,7 @@ void closeWindow(uint32_t now_ms) {
   w.late = g_late;
   w.late_boot = g_late_boot;
   w.gaps = g_gaps;
+  w.gaps_boot = g_gaps_boot;
   for (int i = 0; i < kStatSlots; ++i) {
     if (g_acc.n > 0) {
       w.mv_min[i] = g_acc.mv_min[i];
@@ -240,10 +240,10 @@ bool procStart(const Config& cfg, const Calibration& cal) {
 }
 
 void procBootDone() {
-  if (g_boot_done.load(std::memory_order_relaxed)) return;
-  g_boot_done_us = static_cast<uint32_t>(esp_timer_get_time());  // sama kello kuin SampleMsg::t_us
-  g_boot_done.store(true, std::memory_order_release);
+  g_boot_mark.set(static_cast<uint32_t>(esp_timer_get_time()));  // sama kello kuin SampleMsg::t_us
 }
+
+const BootMark& bootMark() { return g_boot_mark; }
 
 void procWindow(ProcWindow& out) {
   if (g_mutex == nullptr) {

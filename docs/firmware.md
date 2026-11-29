@@ -502,10 +502,14 @@ AsyncTCP 3.5.0; versiot lukittu `platformio.ini`:ssä ja `static_assert`illa `ha
 - **Tahdistus (WP-7a):** `seq` laskee 1 ms:n jaksoja. Alle 3 ms:n myöhästyminen otetaan
   kiinni. Pidempi pysähdys (esim. flash-kirjoitus) ohitetaan, ja seq hyppää yli, jolloin
   pudotus näkyy aukkona eikä näytteitä väärennetä. Jonon alkio on `RawFrame` sekä aikaleima,
-  myöhästyminen ja lähteen lukuaika (diagnostiikka). Yli 250 µs myöhässä otetut näytteet
-  lasketaan kahteen laskuriin näytteen aikaleiman mukaan: setupin aikana `late_boot`
-  (sampler käy jo, kun käsittelytaski, Wi-Fi ja web alustetaan; ensimmäinen ADC-luku on
-  hidas) ja setupin jälkeen (`procBootDone`) `late` (sarjalokissa `kaynn` ja `myoh`).
+  myöhästyminen ja lähteen lukuaika (diagnostiikka). Yli 250 µs myöhässä otetut näytteet,
+  seq-aukot, jonon pudotukset ja ohitukset lasketaan kukin kahteen laskuriin havainnon
+  aikaleiman mukaan: setupin aikana `late_boot`, `gaps_boot`, `q_drop_boot` ja
+  `skipped_boot` (sampler käy jo, kun käsittelytaski, Wi-Fi ja web alustetaan; ensimmäinen
+  ADC-luku on hidas) ja setupin jälkeen (`procBootDone`) `late`, `gaps`, `q_drop` ja
+  `skipped`. Rajan ylittävä tapahtuma on ajonaikainen (`core/boot_phase.h`, S14).
+  Sarjalokissa ajonaikaiset ovat `myoh`, `aukot`, `pudot` ja `ohit` ja käynnistysosuudet
+  `kaynn=myoh/aukot/pudot/ohit`.
 - **Käsittely:** `tick` 20 Hz, snapshot `push_rate_hz`:llä SSE-tapahtumana `snap`. Processor
   mutexin takana. Web-käsittelijät ajetaan AsyncTCP-taskissa ytimellä 0.
 

@@ -162,7 +162,9 @@ jokaisen vaiheen: `myoh`, `kaynn`, `aukot`, `pudot`, `ohit`, `heap`, `min`, `sse
 `hyl`, `push max`. Vertailuksi vaiheet 3–5 voi ajaa ensin kirjastoversiolla 3.6.0 (commit
 `2c63e86`, master ennen 31.10.2026:n yhdistämistä).
 
-1. Käynnistys kolmesti: ensimmäisellä DIAG-rivillä `myoh=0`, `kaynn` 1–5.
+1. Käynnistys kolmesti: ensimmäisellä DIAG-rivillä `myoh=0`, `kaynn`in ensimmäinen luku
+   (myöhästymiset) 1–5. Kirjataan `kaynn`in muut luvut (aukot/pudot/ohit setupin aikana) ja
+   `aukot`/`pudot`/`ohit` (+N), jotka ovat nyt pelkkiä ajonaikaisia (S14).
 2. 60 s ilman asiakkaita: heapin lähtötaso.
 3. Puhelin SSE:llä 10 min: aukot, pudotukset, ohitukset ja `myoh` +0; `tx` ~150 / 10 s;
    `hyl` ja `osit` +0; heap lähtötasossa ±2 kt; `min` ≥ 40 kt; UI ilman katkoja.

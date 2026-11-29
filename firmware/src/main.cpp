@@ -85,9 +85,10 @@ void setup() {
   if (!hal::wifiApStart()) fail("Wi-Fi AP");
   if (!hal::webStart(hal::diagJson)) fail("web");
   hal::diagLogBoot();
-  // Käynnistys valmis: tähän asti myöhästyneet näytteet (ensimmäinen luku,
-  // Wi-Fin käynnistys) näkyvät omana laskurinaan (diag late_boot), ja late
-  // laskee tästä eteenpäin vain ajonaikaiset (jatko.md 9).
+  // Käynnistys valmis: tähän asti havaitut myöhästymiset, aukot, pudotukset ja
+  // ohitukset (ensimmäinen luku, Wi-Fin käynnistys) näkyvät omina laskureinaan
+  // (diag *_boot, sarjalokissa kaynn), ja late/gaps/q_drop/skipped laskevat
+  // tästä eteenpäin vain ajonaikaiset (jatko.md 9, S14).
   hal::procBootDone();
 }
 
