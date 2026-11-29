@@ -1,0 +1,23 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): epätasainen käynti 900 rpm:llä, jakson
+# suhteellinen keskihajonta 25 % (jitter=0.25, kuten test_row2_rough_running_hides_bars),
+# kanavat synkassa. Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=900 jitter=0.25 noise=4 --seconds 4 --seed 12 \
+#     --out firmware/test/data/recordings/sim_row2_rough_running.csv
+# noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0. Joutokäynnin oletus-
+# alipaine (base -55, xtalk 0, ei paluuaaltoa): ei jatko.md:n Avoimet 6:n heikkoa aluetta.
+# Mitattu 29.11.2026: unstable 0,572 s:sta loppuun, rpm_cv 0,205–0,250 (raja 0,15),
+# "Käynti epätasainen" -neuvo 1,716 s:sta (rpm-arvio voimassa) loppuun.
+
+never_states=synced,near,out_of_sync,rpm_too_high,fault_sensor,fault_hose,fault_master   # rivi 2: hajonta > 15 % -> ei koskaan tuomiota; §8: ehjät kanavat, käynnistys ei välähdä vikaa (test_row6_start_and_stop_never_flash_hose_fault)
+
+# Ikkunan alku: ensimmäinen voimassa oleva rpm-arvio (mitattu 1,716 s) + vara.
+# Ehdotus (toteuttaja): test_row2 vaatii neuvon yli puolessa tikeistä; tämä nauhoitus
+# kiinnittää sen jokaiseen ikkunan tickiin, koska cv pysyy >= 0,205 eli 37 % rajan yli.
+from_s=1.8
+allowed_states=unstable   # rivi 2 (test_row2_rough_running_hides_bars)
+final_state=unstable
+fault_ch=-1               # rivi 2: ei vikaa
+headline=Odota, käynti tasaantuu                  # rivi 2 (status.h, test_row2)
+advice_prefix=Käynti epätasainen: hajonta         # rivi 2: rpm-hajonta näytetään (test_status test_row2_high_cv_is_unstable_and_limit_is_inclusive)
+flags_never=uncal_zero,sat   # D11: nollaus voimassa; rivi 10: -55 kPa ei leikkaudu (test_row10_no_saturation_flash_on_start_and_stop)
+flags_always=uncal_gain   # rivi 11 / D11

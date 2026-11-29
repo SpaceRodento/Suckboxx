@@ -1,0 +1,22 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): joutokäynti 900 rpm, masterin (SYL 3, D16:n
+# oletus) letku irti koko nauhoituksen ajan (fault3=1: kanava näkee ilmanpaineen +
+# kohinan). Master täyttää rivin 6 ehdon -> rivi 12. Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=900 err1=0.3 fault3=1 noise=4 --seconds 3 \
+#     --seed 22 --out firmware/test/data/recordings/sim_row12_master_hose_off.csv
+# noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0.
+# Master kiinnitetään, jotta rivi pysyy rivinä 12, vaikka D16:n oletus muuttuisi.
+# Mitattu 29.11.2026: fault_master 0,884 s:sta loppuun.
+set.master=2
+
+never_states=synced,near,out_of_sync,fault_sensor,fault_hose   # §8: vikatila voittaa säätötilat; rivi 12: master täyttää rivin 6 ehdon -> master-vika eikä rivi 6 (status.h master_bad, test_row12)
+
+# Ikkunan alku kuten sim_hose_off_syl2 (rivi 12 "kuten rivi 6", test_row12): DSP:n
+# lukitus <= 3,5 sykliä + 40 ms (dsp.h; 0,51 s 900 rpm:llä) + kHoseHoldS 0,5 s (§4.7) +
+# kaksi tickiä = 1,11 s.
+from_s=1.2
+allowed_states=fault_master   # rivi 12
+final_state=fault_master
+fault_ch=2                # rivi 12: master = SYL 3
+headline=Master (SYL 3) ei kelpaa viitteeksi – valitse toinen   # rivi 12 / D7 (status.h, test_row12_master_fault_then_switch_master)
+advice_prefix=SYL 3: ei alipainetta – tarkista letku           # rivi 12 + rivi 6:n syy (test_row12)
+flags_never=uncal_zero,sat   # D11: nollaus voimassa; §4.7: saturaatiolippu vain pulssivista kanavista (irti oleva SYL 3 on 2700 mV:ssa)

@@ -1,0 +1,24 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): 4000 rpm puolikaasulla (base -30 kPa, pulssin
+# syvyys 14 kPa; sama tapaus kuin test_row9_rpm_too_high_hides_verdict), kanavat synkassa.
+# Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=4000 base=-30 depth=14 noise=4 --seconds 2 \
+#     --seed 19 --out firmware/test/data/recordings/sim_row9_rpm_4000.csv
+# noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0. xtalk 0 ja ei paluuaaltoa:
+# ei Avoimet 6:n heikkoa aluetta (base -40…-50 + xtalk + iso paluuaalto).
+# Mitattu 29.11.2026: rpm_too_high 0,364 s:sta loppuun, rpm 4003,7 ± 7,7.
+
+never_states=synced,near,out_of_sync,fault_sensor,fault_hose,fault_master   # rivi 9: synkronointiarvio piilotetaan, ei koskaan tuomiota (test_row9); §8: ehjät kanavat
+
+# Ikkunan alku: rivi 9 ei odota vakautta; viive = DSP:n lukitus (dsp.h: <= 3,5 sykliä +
+# 40 ms) + rpm-hajonnan historia 8 jaksoa + kaksi tickiä = 0,48 s 4000 rpm:llä
+# (test_integration row9Latency).
+from_s=0.5
+allowed_states=rpm_too_high   # rivi 9
+final_state=rpm_too_high
+fault_ch=-1
+headline=Säädä joutokäynnillä   # rivi 9 (status.h, test_row9)
+advice_prefix=Kierrosluku       # rivi 9: rpm näytetään (test_row9: "Kierrosluku … rpm (raja 3000) – laske kaasua")
+rpm=4000                  # rivi 9: rpm näytetään; tarkkuus 1 % (test_row9: FLOAT_WITHIN(0.01 * rpm))
+rpm_tol=40
+flags_never=uncal_zero,sat   # D11: nollaus voimassa; rivi 10: ei paluuaaltoa (peak 0), signaali ei nouse ilmanpaineeseen
+flags_always=uncal_gain   # rivi 11 / D11

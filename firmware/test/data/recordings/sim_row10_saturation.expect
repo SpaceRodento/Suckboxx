@@ -1,0 +1,19 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): 1500 rpm kevyellä alipaineella (base -10 kPa,
+# syvyys 10 kPa) ja paluuaallolla 15 kPa (sama tapaus kuin
+# test_row10_saturation_flag_on_clipped_peaks): pulssin huippu nousee ilmanpaineen yli ja
+# GN-anturi leikkaa 2700 mV:iin (>= sat_mv 2680, H1). Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=1500 base=-10 depth=10 peak=15 noise=4 --seconds 3 \
+#     --seed 20 --out firmware/test/data/recordings/sim_row10_saturation.csv
+# noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0. Paluuaalto 1,5 x imun
+# syvyys ja xtalk 0: ei Avoimet 6:n heikkoa aluetta (paluuaalto >= 2 x syvyys + xtalk
+# 0,15–0,35). Rivi 10:n tuomiotila on jo sim_return_wave_h1:ssä; tämä nauhoitus kattaa
+# lipun ennen tuomiota (lippu on tilasta riippumaton, status.h).
+# Mitattu 29.11.2026: sat-lippu 1,560 s:sta loppuun, tila unstable (vakautta odotetaan).
+
+never_states=fault_sensor,fault_hose,fault_master   # rivi 7 / §8: leikkautuminen ei ole anturivika (2700 < fault_hi_mv 2950, D15); ehjät kanavat
+
+# Ikkunan alku: DSP:n lukitus (dsp.h: <= 3,5 sykliä + 40 ms = 0,32 s 1500 rpm:llä) +
+# kSatHoldS 1,2 s (status.h) + kaksi tickiä = 1,62 s. Ehdotus: vara 0,08 s.
+from_s=1.7
+flags_always=sat,uncal_gain   # rivi 10: huippu 2700 mV >= sat_mv 2680 (test_row10: lippu joka tickissä); rivi 11 / D11
+flags_never=uncal_zero        # D11: nollaus voimassa

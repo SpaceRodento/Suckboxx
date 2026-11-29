@@ -1,0 +1,21 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): moottori sammuksissa koko nauhoituksen ajan,
+# laite käynnistetty ilman nollausta (rivi 1, D10). Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim engine_on=0 noise=4 --seconds 4 --seed 11 \
+#     --zero-valid 0 --out firmware/test/data/recordings/sim_row1_engine_off_autozero.csv
+# noise=4 mV kuten sim_idle_synced (jatko.md, 31.10.2026). Otsakkeessa zero_valid=0 ja
+# gain_valid=0, joten uncal_zero-lipun poistuminen on automaattisen nollauksen todiste
+# (lippu = !zero_valid, status.h; replay-yhteenveto: "kalibrointi lopussa (automaattinen
+# nollaus): zero_valid=1"). Mitattu 29.11.2026: lippu pois tickistä 3,120 s alkaen.
+
+never_states=unstable,rpm_too_high,synced,near,out_of_sync,fault_sensor,fault_hose,fault_master   # rivi 1 / D10: ei pulssia -> aina no_signal (test_row1_engine_off_no_signal_and_auto_zero)
+
+# Ikkunan alku: rivi 1 "ei pulssia >= 3 s" = off_hold_s 3 s ensimmäisestä tickistä
+# (test_row1: nollaus 3,05 ± 0,1 s) + yksi tick. Ehdotus: vara 0,05 s mitatun 3,120 s:n yli.
+from_s=3.2
+allowed_states=no_signal  # rivi 1 / D10
+final_state=no_signal     # rivi 1: nollaus ei muuta tilaa (test_row1)
+fault_ch=-1               # rivi 1 / D10: ei vikakanavaa (D10: ei letkuvikaa, kun mikään ei pulssi)
+headline=Ei alipainesignaalia                      # D10 (status.h, test_row1)
+advice_prefix=Moottori sammuksissa tai letkut irti # D10 (test_row1)
+flags_never=uncal_zero,sat,drift   # rivi 1: automaattinen nollaus tehty (D11-lippu pois); §4.7: sat vain pulssista (test_row10_no_saturation_flash_on_start_and_stop); rivi 5: ei rpm:ää
+flags_always=uncal_gain   # rivi 11 / D11: nollaus ei tee vahvistuskalibrointia
