@@ -43,7 +43,7 @@ static RawFrame frameFor(uint32_t seq) {
 static void checkContents(const RawRing& r, const uint32_t* expect_seq, size_t n) {
   TEST_ASSERT_EQUAL_size_t(n, r.size());
   for (size_t i = 0; i < n; ++i) {
-    RawSample s;
+    RawSample s{};
     TEST_ASSERT_TRUE(r.at(i, s));
     TEST_ASSERT_EQUAL_UINT32(expect_seq[i], r.seqOf(s));
     const RawFrame f = frameFor(expect_seq[i]);
@@ -51,7 +51,7 @@ static void checkContents(const RawRing& r, const uint32_t* expect_seq, size_t n
     TEST_ASSERT_EQUAL_UINT16(f.mv[1], s.mv[1]);
     TEST_ASSERT_EQUAL_UINT16(f.mv[2], s.mv[2]);
   }
-  RawSample s;
+  RawSample s{};
   TEST_ASSERT_FALSE(r.at(n, s));
 }
 
@@ -65,7 +65,7 @@ void test_empty_ring() {
   TEST_ASSERT_EQUAL_UINT32(0, r.newestSeq());
   TEST_ASSERT_EQUAL_UINT32(0, r.gaps());
   TEST_ASSERT_FALSE(r.frozen());
-  RawSample s;
+  RawSample s{};
   TEST_ASSERT_FALSE(r.at(0, s));
 }
 
@@ -91,7 +91,7 @@ void test_wraparound_overwrites_oldest() {
   RawRing rb(big, 8192);
   for (uint32_t q = 0; q < 3u * 8192u + 17u; ++q) rb.push(frameFor(q));
   TEST_ASSERT_EQUAL_size_t(8192, rb.size());
-  RawSample s;
+  RawSample s{};
   TEST_ASSERT_TRUE(rb.at(0, s));
   TEST_ASSERT_EQUAL_UINT32(3u * 8192u + 17u - 8192u, rb.seqOf(s));
   TEST_ASSERT_TRUE(rb.at(8191, s));
@@ -107,7 +107,7 @@ void test_seq_lo_16bit_wraparound() {
   for (uint32_t i = 0; i < 50; ++i) expect[i] = 65500u + i;
   checkContents(r, expect, 50);
   TEST_ASSERT_EQUAL_UINT32(0, r.gaps());
-  RawSample s;
+  RawSample s{};
   r.at(49, s);
   TEST_ASSERT_EQUAL_UINT16(13, s.seq_lo);  // tallennettu vain alin 16 bittiä (65549 & 0xFFFF)
   r.at(0, s);
@@ -177,7 +177,7 @@ void test_long_jump_drops_unreconstructable_samples() {
     for (uint32_t q = 60000; q <= 65600; ++q) r.push(frameFor(q));
     TEST_ASSERT_EQUAL_UINT32(1, r.gaps());
     // Rengas täynnä (1000): vanhat 0..99 ovat jo pyörineet pois kapasiteetin takia.
-    RawSample s;
+    RawSample s{};
     r.at(0, s);
     TEST_ASSERT_EQUAL_UINT32(65600u - 999u, r.seqOf(s));
   }
@@ -190,7 +190,7 @@ void test_long_jump_drops_unreconstructable_samples() {
     for (uint32_t q = 60000; q < 60000 + 5601; ++q) r.push(frameFor(q));  // ...65600
     // Säilyvät vanhat: seq ≥ 65600 − 65535 = 65 -> 65..99 (35 kpl) + 5601 uutta.
     TEST_ASSERT_EQUAL_size_t(35u + 5601u, r.size());
-    RawSample s;
+    RawSample s{};
     r.at(0, s);
     TEST_ASSERT_EQUAL_UINT32(65, r.seqOf(s));
     r.at(34, s);
@@ -208,7 +208,7 @@ void test_capacity_above_seq_window() {
   RawRing r(mem, 70000);
   for (uint32_t q = 0; q < 70000; ++q) r.push(frameFor(q));
   TEST_ASSERT_EQUAL_size_t(65536, r.size());
-  RawSample s;
+  RawSample s{};
   r.at(0, s);
   TEST_ASSERT_EQUAL_UINT32(70000u - 65536u, r.seqOf(s));
   r.at(65535, s);
@@ -295,7 +295,7 @@ void test_null_storage_is_harmless() {
   r.push(frameFor(5));
   TEST_ASSERT_EQUAL_size_t(0, r.size());
   TEST_ASSERT_EQUAL_size_t(0, r.capacity());
-  RawSample s;
+  RawSample s{};
   TEST_ASSERT_FALSE(r.at(0, s));
   RawSample one[1];
   RawRing r1(one, 1);
@@ -506,7 +506,7 @@ void test_csv_parses_back_to_ring_contents() {
     float k[3] = {0.0f, 0.0f, 0.0f};
     TEST_ASSERT_EQUAL_INT_MESSAGE(8, std::sscanf(p, "%lu,%lu,%u,%u,%u,%f,%f,%f", &seq, &t, &m0, &m1, &m2,
                                                  &k[0], &k[1], &k[2]), p);
-    RawSample s;
+    RawSample s{};
     TEST_ASSERT_TRUE(r.at(rows, s));
     TEST_ASSERT_EQUAL_UINT32(r.seqOf(s), seq);
     TEST_ASSERT_EQUAL_UINT32(seq - first_seq, t);  // 1 kHz -> t_ms = seq-ero
