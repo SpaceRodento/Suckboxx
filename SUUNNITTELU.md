@@ -589,6 +589,7 @@ merkityksessä (nollan tunnistus vs. letkuvian tunnistus); ne saattavat tarvita 
 | 31.10.2026 | WP-8…WP-13 haaraan `dev/integraatio` ([docs/paketit.md](docs/paketit.md)): nauhoitusten toisto ja golden-testit, käytösmatriisin jälkityöt (rivit 1, 5, 6; uudet kynnykset omistajan päätettävinä), snapshotin `act`/`cond`, CI, moottoriajon pöytäkirja ja `sim_fit.py`, web-kirjastojen nosto. Yöajon jono [docs/yoajo/](docs/yoajo/). |
 | 31.10.2026 | Omistaja delegoi jatko.md:n "Avoimet 5" -kohdan päätökset orkestroijalle, ja orkestroija päätti ne (D15): rivin 7 rajat 150 / 2950 mV, WP-9:n kynnykset ja §8:n rivien 1 ja 5 tarkenteet, snapshotin `cond`-nimet, HX710B-lähteen säilytys sekä moottoriajon pöytäkirjan rajat. WP-9:n ja pöytäkirjan arvot ovat alustavia, ja ne tarkistetaan ensimmäisestä moottorinauhoituksesta. |
 | 31.10.2026 | D16: BF50A:n huoltotiedot lähteistä ([docs/bf50a-huoltotiedot.md](docs/bf50a-huoltotiedot.md)). Masterin oletus SYL 1 → SYL 3 (D7), D6:een tulppa 5 × 10 mm ja 5 mm:n tiiviste, tyhjäkäynti 950 ± 50 rpm, SE-letkut kiinni mittauksen ajaksi ja huuhtelukuppien kierrosraja. D2:een Hondan raja 2,67 kPa (rajat ennallaan) ja D5:een renkaan toteutettu pituus ~8,2 s. |
+| 29.11.2026 | DSP:n omistajuushaara (`arkisto/2026-11-01-wp2-omistajuus`, 3b1f5bd) yhdistetty historiaa myöten työhaaraan `wp/dsp-yhdistys`: `dsp.h` on omistajuusmalli ([docs/firmware.md](docs/firmware.md) §4.2). S2:n paluuaaltokorjauksen siirto omistajuusmalliin on kesken; tunnettu punainen välitila ja mittaukset [docs/jatko.md](docs/jatko.md):ssä. |
 
 ---
 
