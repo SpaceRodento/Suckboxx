@@ -362,7 +362,9 @@ Prioriteetti (korkein ensin) — §8:n suunnittelusääntö: *vikatilat voittava
 
 1. `FaultMaster` — master täyttää rivin 6 tai 7 ehdon
 2. `FaultSensor` — jokin kanava rivi 7
-3. `FaultHose` — jokin kanava rivi 6 (|taso| < `hose_off_kpa` ja ei pulssia, kun muut pulssivat)
+3. `FaultHose` — jokin kanava rivi 6 (|taso| < `hose_off_kpa` ja ei pulssia, kun muut pulssivat;
+   `HoseOff`-luokasta poistutaan hystereesillä: kun |taso| ≥ `hose_off_kpa` + `hose_hyst_kpa`
+   tai pulssi palaa, WP-9 alla)
 4. `NoSignal` — rivit 1+8 (D10)
 5. `Unstable` — rivi 2, sekä rpm < `sync_rpm_min` ja vakausajan (`stable_hold_s`) odotus
 6. `RpmTooHigh` — rivi 9
@@ -613,7 +615,7 @@ Sim-avaimet: `engine_on` (0/1), `rpm`, `jitter`, `drift`, `base`, `err1`, `err2`
   | `sat` | kuten `ok`, mutta pulssin huippu leikkautuu: `flags.sat` päällä ja kanavan oma `sat` | 10 |
   | `idle` | ei pulssia missään kanavassa | 1, 8 (D10) |
   | `no_pulse` | ei pulssia muiden pulssiessa, ohimenevä: pitoaika (`kHoseHoldS` tai `off_hold_s`) kesken | 2 |
-  | `hose` | ei pulssia, \|taso\| < `hose_off_kpa`, kestänyt `kHoseHoldS` | 6 |
+  | `hose` | ei pulssia, \|taso\| < `hose_off_kpa`, kestänyt `kHoseHoldS`; poistuminen hystereesillä, kun \|taso\| ≥ `hose_off_kpa` + `hose_hyst_kpa` tai pulssi palaa (§4.7, WP-9) | 6 |
   | `blocked` | ei pulssia, taso ei nollassa, kestänyt `off_hold_s` (tukos, taittuma) | 6 (laajennus) |
   | `sensor` | anturivika | 7 |
 
