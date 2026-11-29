@@ -1043,6 +1043,97 @@ void test_spikes_off_keep_stream_bit_identical() {
   }
 }
 
+namespace {
+
+uint64_t g_fnv = 0;
+void fnvMix(uint32_t v) {
+  for (int i = 0; i < 4; ++i) {
+    g_fnv ^= (v >> (8 * i)) & 0xFFu;
+    g_fnv *= 1099511628211ull;
+  }
+}
+void fnvRun(EngineSim& s, int n) {
+  for (int i = 0; i < n; ++i) {
+    const RawFrame f = s.next();
+    fnvMix(f.seq);
+    fnvMix(f.rail_mv);
+    for (int c = 0; c < kChannels; ++c) fnvMix(f.mv[c]);
+  }
+}
+
+}  // namespace
+
+// Pysyttävä totena (S5-paketti: "vanhat siemenet tuottavat samat näytteet, kun
+// piikit ovat pois"): näytevirran FNV-1a-tiivisteet on laskettu S5:tä
+// edeltävällä engine_sim.h:lla (6811c1b, 29.11.2026, g++ 15.2 MSYS2 -O1).
+// Kiinnitys on mitattu arvo, ei päätös: se kertoo, että virta ei siirtynyt.
+// Jos tämä kaatuu, ensin: muuttuiko PRNG:n kulutus tai laskujärjestys? Jos
+// kaatuu vain uudella alustalla, libm:n sinf/expf eroaa ulpin verran - tarkista
+// silloin goldenit (tools/replay --sim tuottaa firmware/test/data/recordings/
+// -CSV:t bitilleen, S5-raportti).
+void test_old_seeds_reproduce_pre_s5_stream() {
+  struct Case {
+    int cfg;
+    uint32_t seed;
+    uint64_t hash;
+  };
+  const Case cases[] = {
+      {0, 1, 0xde06c93c00836bdfull}, {0, 7, 0x81610bc50052802bull}, {2, 1, 0x8d03c7b1ccc9b5d5ull},
+      {2, 7, 0xed1e7f8177689e32ull}, {3, 1, 0x23058b6f93bece5dull}, {3, 7, 0xc0c2a7d5e3bc2bfcull},
+      {4, 1, 0x0bfc36d1e8ee0472ull}, {4, 7, 0x21e63305430e8ccfull}, {9, 1, 0x94b38b701242fd71ull},
+      {9, 7, 0xa0d67dbf033e087cull}};
+  const SensorParams sp;
+  for (const Case& k : cases) {
+    SimParams p;
+    p.seed = k.seed;
+    if (k.cfg == 2) {
+      p.xtalk = 0.3f;
+      p.rpm_jitter = 0.05f;
+    } else if (k.cfg == 3) {
+      p.peak_kpa = 40.0f;
+      p.base_kpa = -30.0f;
+      p.noise_mv = 4.0f;
+    } else if (k.cfg == 4) {
+      p.fault[0] = SimFault::HoseOff;
+      p.fault[1] = SimFault::SensorLow;
+      p.fault[2] = SimFault::SensorHigh;
+    }
+    g_fnv = 1469598103934665603ull;
+    EngineSim s;
+    s.configure(p, sp);
+    fnvRun(s, 20000);
+    if (k.cfg == 9) {  // configure kesken ajon: drift, letku, sammutus, rpm_set, reset
+      SimParams q = s.params();
+      q.rpm_drift = 50.0f;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.rpm_drift = 0.0f;
+      q.fault[1] = SimFault::HoseOff;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.engine_on = false;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.engine_on = true;
+      q.rpm = 1500.0f;
+      s.configure(q, sp, true);
+      fnvRun(s, 5000);
+      s.reset();
+      fnvRun(s, 5000);
+    }
+    if (g_fnv != k.hash) {
+      char m[96];
+      std::snprintf(m, sizeof(m), "cfg %d seed %u: tiiviste %016llx, ennen S5:tä %016llx", k.cfg,
+                    static_cast<unsigned>(k.seed), static_cast<unsigned long long>(g_fnv),
+                    static_cast<unsigned long long>(k.hash));
+      TEST_FAIL_MESSAGE(m);
+    }
+  }
+}
+
 // Piikkien arvonta on omassa PRNG-virrassaan (S5): piikeillä näyte eroaa
 // piikittömästä vain piikkikohdissa ja tasan ±spike_mv (ei leikkautumista
 // -55 kPa:n joutokäynnillä: 800…1500 mV ± 90). Kanavat ovat riippumattomia, ja
@@ -1189,6 +1280,7 @@ int main() {
   RUN_TEST(test_extreme_params_stay_in_range);
   RUN_TEST(test_resonator_survives_extreme_decay);
   RUN_TEST(test_spikes_off_keep_stream_bit_identical);
+  RUN_TEST(test_old_seeds_reproduce_pre_s5_stream);
   RUN_TEST(test_spikes_only_touch_spike_samples);
   RUN_TEST(test_spike_times_nested_by_rate);
   RUN_TEST(test_bench_spikes_stay_outside_fault_window);
