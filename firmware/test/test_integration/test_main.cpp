@@ -35,6 +35,7 @@ using sbx::Calibration;
 using sbx::Config;
 using sbx::EngineSim;
 using sbx::Processor;
+using sbx::RawFrame;
 using sbx::RawSample;
 using sbx::SimFault;
 using sbx::SimParams;
@@ -172,8 +173,23 @@ struct Bench {
     return truthOf(sim, p.master(), p.config().status, p.calibration().zero_valid);
   }
 
+  // S5: valinnainen piikitön varjo-simulaattori. Kun se on asetettu, step()
+  // laskee kanavittain näytteet, joissa prosessorille menevä näyte poikkeaa
+  // varjosta yli 60 mV (piikki 80-90 mV, kohina ei koskaan näin paljon:
+  // sama rng_-virta molemmissa). Ei vaikuta prosessorille menevään virtaan.
+  EngineSim* shadow = nullptr;
+  int spike_seen[kChannels] = {0, 0, 0};
+
   bool step() {
-    p.push(sim.next());
+    const RawFrame f = sim.next();
+    if (shadow != nullptr) {
+      const RawFrame g = shadow->next();
+      for (int c = 0; c < kChannels; ++c) {
+        const int d = static_cast<int>(f.mv[c]) - static_cast<int>(g.mv[c]);
+        if (d > 60 || d < -60) ++spike_seen[c];
+      }
+    }
+    p.push(f);
     ++n;
     if (n % 50 != 0) return false;
     p.tick(now());
@@ -1645,6 +1661,13 @@ void test_s5_bench_spikes_keep_rest_and_auto_zero() {
         s.seed = seed;
         s.engine_on = false;
         b.set(s);
+        // Piikit päätyvät prosessorille asti (katselmus S5: kestävyysväitteet
+        // menisivät läpi myös ilman piikkejä). Varjo = sama ajo ilman piikkejä.
+        EngineSim ref;
+        SimParams s_ref = s;
+        s_ref.spike_mv = 0.0f;
+        ref.configure(s_ref, b.p.config().sensor);
+        b.shadow = &ref;
         const float t_zero = b.runUntil([&] { return b.p.calibration().zero_valid; }, 4.0f);
         // test_wp9_settle_gate_ignores_adc_noise: rivi 1, off_hold_s ensimmäisestä tickistä.
         TEST_ASSERT_FLOAT_WITHIN(0.1f, 3.05f, t_zero);
@@ -1675,6 +1698,13 @@ void test_s5_bench_spikes_keep_rest_and_auto_zero() {
         // test_wp9_settle_gate_ignores_adc_noise: 4 mV -> <= 0,5 · zero_settle_kpa
         // (toteuttajan varmuuskerroin WP-9:ssä, raja itse D15).
         atMost(0.5f * limit, worst, "S5: piikit lähellä vakausrajaa");
+        // Mekanismi, ei uusi raja: 1/s/kanava yli 60 s:n -> piikkejä joka
+        // kanavalla (odotus noin 63/kanava); > 0 riittää todistamaan reitin.
+        for (int c = 0; c < kChannels; ++c) {
+          TEST_ASSERT_GREATER_THAN_MESSAGE(0, b.spike_seen[c],
+                                           "S5: piikit eivät päätyneet prosessorille");
+        }
+        b.shadow = nullptr;
       }
       // Sammutus käyvästä joutokäynnistä (test_wp9_auto_zero_after_shutdown_timeline).
       {
@@ -1816,6 +1846,16 @@ void test_s5_bench_spikes_keep_hose_hysteresis_and_drift() {
         const float t_flag = b.runUntil([&] { return b.st().flag_drift; }, 6.0f);
         TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_flag);
         if (t_flag > worst_flag) worst_flag = t_flag;
+        // test_wp9_drift_ignores_rpm_noise: lippu pysyy rampin ajan, päällä
+        // > 90 % rampin tickeistä (WP-9:n mitattu lukitus, ei päätös).
+        int ticks = 0, on = 0;
+        const uint32_t n0 = b.n;
+        while (b.n - n0 < 3000u) {
+          if (!b.step()) continue;
+          ++ticks;
+          if (b.st().flag_drift) ++on;
+        }
+        TEST_ASSERT_GREATER_THAN(ticks * 9 / 10, on);
       }
     }
   }

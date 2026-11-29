@@ -1252,6 +1252,51 @@ void test_bench_spikes_stay_outside_fault_window() {
   // Piikit näkyvät (ei hiljaa pois päältä): ilmanpaine 2700 ± 90 mV.
   TEST_ASSERT_GREATER_THAN(2700 + 80, max1);
   TEST_ASSERT_LESS_THAN(2700 - 80, min1);
+  // ...myös vikakanavilla (katselmus S5; mekanismi: amplitudi on tasan
+  // ±spike_mv, ei uutta kynnystä). SensorLow 10…30 mV + 90, SensorHigh
+  // 3270…3300 mV − 90.
+  TEST_ASSERT_GREATER_OR_EQUAL(80, max0);
+  TEST_ASSERT_LESS_OR_EQUAL(3300 - 80, min2);
+}
+
+// Piikit tulevat kaikissa vikatiloissa myös moottori käynnissä (S5: "kaikissa
+// tiloissa"). Erityisesti HoseOff: WP-9:n ja S5:n letkuhystereesitesteissä irti
+// olevan letkun kanava on juuri se, jolla piikkien on oltava mukana. Verrataan
+// samaan ajoon ilman piikkejä (sama rng_-virta): ero vain piikkikohdissa,
+// leikkautumatta tasan ±spike_mv (mekanismi, ei uutta rajaa).
+void test_spikes_present_on_fault_channels_engine_on() {
+  SimParams ref;
+  ref.seed = 5;
+  ref.noise_mv = 4.0f;
+  ref.fault[0] = SimFault::SensorLow;
+  ref.fault[1] = SimFault::HoseOff;
+  ref.fault[2] = SimFault::SensorHigh;
+  SimParams sp = ref;
+  sp.spike_mv = kBenchSpikeMv;
+  sp.spike_rate_hz = 50.0f;
+  EngineSim a, b;
+  a.configure(ref, SensorParams());
+  b.configure(sp, SensorParams());
+  int low_up = 0, hose_up = 0, hose_down = 0, high_down = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const RawFrame fa = a.next();
+    const RawFrame fb = b.next();
+    for (int c = 0; c < kChannels; ++c) {
+      const int d = static_cast<int>(fb.mv[c]) - static_cast<int>(fa.mv[c]);
+      if (d == 0) continue;
+      if (c == 0 && d == 90) ++low_up;          // alaspäin leikkautuu 0 mV:iin
+      if (c == 1) {
+        TEST_ASSERT_TRUE_MESSAGE(d == 90 || d == -90, "HoseOff: piikki ei ollut ±90 mV");
+        if (d > 0) ++hose_up; else ++hose_down;
+      }
+      if (c == 2 && d == -90) ++high_down;      // ylöspäin leikkautuu 3300 mV:iin
+    }
+  }
+  // Odotus 50/s · 20 s / 2 = 500 kumpaankin suuntaan; > 0 todistaa reitin.
+  TEST_ASSERT_GREATER_THAN(0, low_up);
+  TEST_ASSERT_GREATER_THAN(0, hose_up);
+  TEST_ASSERT_GREATER_THAN(0, hose_down);
+  TEST_ASSERT_GREATER_THAN(0, high_down);
 }
 
 int main() {
@@ -1284,5 +1329,6 @@ int main() {
   RUN_TEST(test_spikes_only_touch_spike_samples);
   RUN_TEST(test_spike_times_nested_by_rate);
   RUN_TEST(test_bench_spikes_stay_outside_fault_window);
+  RUN_TEST(test_spikes_present_on_fault_channels_engine_on);
   return UNITY_END();
 }
