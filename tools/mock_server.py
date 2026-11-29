@@ -553,7 +553,7 @@ class ChanDsp:
         return st
 
 
-def rpm_estimate(chs, dsps):
+def rpm_estimate(chs, dsps, cfg):
     """RpmEstimate: kanavien rpm:ien mediaani, hajonta rpm_hist jakson yli."""
     cand = [(c["rpm"], i) for i, c in enumerate(chs) if c["pulse"] and c["rpm"] is not None]
     if not cand:
@@ -561,7 +561,10 @@ def rpm_estimate(chs, dsps):
     cand.sort()
     rpm, idx = cand[len(cand) // 2]
     hist = list(dsps[idx].rpm_hist)
-    if len(hist) < 4:  # "jaksoja riittävästi" (§4.2): hajonta ei kerro 1-3 jaksosta mitään
+    # "Jaksoja riittävästi" kuten dsp.h configure(): min_rpm_periods_ = rpm_hist / 2,
+    # vähintään 2 (oletus 16 -> 8 jaksoa, ~1 s joutokäynnillä). Aiempi kiinteä 4 lukitsi
+    # mockin 850 rpm:llä 0,77 s laitetta aiemmin, nyt ero 0,17 s (S4, check_mock_parity.py).
+    if len(hist) < max(2, int(cfg["rpm_hist"]) // 2):
         return {"valid": False, "rpm": rpm, "sd": 0.0, "cv": 0.0}
     mu = sum(hist) / len(hist)
     sd = math.sqrt(sum((h - mu) ** 2 for h in hist) / (len(hist) - 1))
@@ -1052,7 +1055,7 @@ class Device:
         now_s = self.n * DT
         self.chs = [self.dsps[c].state(self.n, self.cfg, self.gain[c], self.offset[c])
                     for c in range(KCH)]
-        self.est = rpm_estimate(self.chs, self.dsps)
+        self.est = rpm_estimate(self.chs, self.dsps, self.cfg)
         self.result = self.status.update(self.chs, self.est, self.zero_valid, self.gain_valid, now_s)
         if self.result["auto_zero"] and self.capture is None:
             res = self._zero()
