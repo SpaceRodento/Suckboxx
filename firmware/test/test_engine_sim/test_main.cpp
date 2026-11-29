@@ -995,6 +995,325 @@ void test_resonator_survives_extreme_decay() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// ADC-piikit (S5)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Penkkitestin piikkitaso (jatko.md 30.–31.10.2026): ±80–90 mV noin 1/s/kanava.
+constexpr float kBenchSpikeMv = 90.0f;
+
+SimParams spikeBase(uint32_t seed) {
+  SimParams p;
+  p.seed = seed;
+  p.noise_mv = 4.0f;
+  p.rpm_jitter = 0.03f;
+  p.xtalk = 0.2f;
+  p.peak_kpa = 10.0f;
+  p.rpm_drift = 20.0f;
+  return p;
+}
+
+}  // namespace
+
+// Pysyttävä totena (S5-paketti, docs/firmware.md §4.1 "deterministinen"):
+// piikit pois -> samat näytteet kuin ennen S5:tä. Nolla-amplitudi millä tahansa
+// taajuudella ja nollataajuus millä tahansa amplitudilla ovat bitilleen sama
+// virta kuin oletus (spike_mv = spike_rate_hz = 0). Että oletus on sama kuin
+// ennen S5:tä, todistettiin erikseen (S5-raportti: tiiviste 80 ajosta ja
+// goldenien uudelleentuotto ennen/jälkeen); tämä testi lukitsee, ettei
+// piikkiparametri itse vaikuta mihinkään, kun piikki on pois.
+void test_spikes_off_keep_stream_bit_identical() {
+  for (uint32_t seed = 1; seed <= 3; ++seed) {
+    const SimParams ref = spikeBase(seed);
+    SimParams amp0 = ref;
+    amp0.spike_rate_hz = 1000.0f;   // joka näyte "piikki", amplitudi 0
+    SimParams rate0 = ref;
+    rate0.spike_mv = 1000.0f;       // amplitudi suurin, taajuus 0
+    EngineSim a, b, c;
+    a.configure(ref, SensorParams());
+    b.configure(amp0, SensorParams());
+    c.configure(rate0, SensorParams());
+    for (int i = 0; i < 20000; ++i) {
+      const RawFrame fa = a.next();
+      if (!sameFrame(fa, b.next())) TEST_FAIL_MESSAGE("spike_mv = 0 muutti virtaa");
+      if (!sameFrame(fa, c.next())) TEST_FAIL_MESSAGE("spike_rate_hz = 0 muutti virtaa");
+    }
+  }
+}
+
+namespace {
+
+uint64_t g_fnv = 0;
+void fnvMix(uint32_t v) {
+  for (int i = 0; i < 4; ++i) {
+    g_fnv ^= (v >> (8 * i)) & 0xFFu;
+    g_fnv *= 1099511628211ull;
+  }
+}
+void fnvRun(EngineSim& s, int n) {
+  for (int i = 0; i < n; ++i) {
+    const RawFrame f = s.next();
+    fnvMix(f.seq);
+    fnvMix(f.rail_mv);
+    for (int c = 0; c < kChannels; ++c) fnvMix(f.mv[c]);
+  }
+}
+
+}  // namespace
+
+// Pysyttävä totena (S5-paketti: "vanhat siemenet tuottavat samat näytteet, kun
+// piikit ovat pois"): näytevirran FNV-1a-tiivisteet on laskettu S5:tä
+// edeltävällä engine_sim.h:lla (6811c1b, 29.11.2026, g++ 15.2 MSYS2 ja glibc).
+// Kiinnitys on mitattu arvo, ei päätös: se kertoo, että virta ei siirtynyt.
+// Jos tämä kaatuu, ensin: muuttuiko PRNG:n kulutus tai laskujärjestys? Jos
+// kaatuu vain uudella alustalla, libm:n sinf/expf eroaa ulpin verran - tarkista
+// silloin goldenit (tools/replay --sim tuottaa firmware/test/data/recordings/
+// -CSV:t bitilleen, S5-raportti).
+void test_old_seeds_reproduce_pre_s5_stream() {
+  struct Case {
+    int cfg;
+    uint32_t seed;
+    uint64_t hash;        // MinGW / MSYS2 (g++ 15.2)
+    uint64_t hash_glibc;  // WSL Ubuntu glibc (g++ 15.2, sama -O1 ja -O2)
+  };
+  // libm:n sinf/expf eroaa alustojen välillä ulpin verran, ja se muuttaa 3/10
+  // tiivisteestä. Molemmat sarakkeet on laskettu 6811c1b:n (S5:tä edeltävän)
+  // engine_sim.h:n kanssa samalla tiivistysvaljaalla (29.11.2026).
+  const Case cases[] = {
+      {0, 1, 0xde06c93c00836bdfull, 0xde06c93c00836bdfull},
+      {0, 7, 0x81610bc50052802bull, 0xf3a9cbfe09a7950eull},
+      {2, 1, 0x8d03c7b1ccc9b5d5ull, 0x8d03c7b1ccc9b5d5ull},
+      {2, 7, 0xed1e7f8177689e32ull, 0xed1e7f8177689e32ull},
+      {3, 1, 0x23058b6f93bece5dull, 0x23058b6f93bece5dull},
+      {3, 7, 0xc0c2a7d5e3bc2bfcull, 0xc54aac173d4b2b32ull},
+      {4, 1, 0x0bfc36d1e8ee0472ull, 0x0bfc36d1e8ee0472ull},
+      {4, 7, 0x21e63305430e8ccfull, 0x21e63305430e8ccfull},
+      {9, 1, 0x94b38b701242fd71ull, 0x94b38b701242fd71ull},
+      {9, 7, 0xa0d67dbf033e087cull, 0x0b1b63e749489074ull}};
+  const SensorParams sp;
+  for (const Case& k : cases) {
+    SimParams p;
+    p.seed = k.seed;
+    if (k.cfg == 2) {
+      p.xtalk = 0.3f;
+      p.rpm_jitter = 0.05f;
+    } else if (k.cfg == 3) {
+      p.peak_kpa = 40.0f;
+      p.base_kpa = -30.0f;
+      p.noise_mv = 4.0f;
+    } else if (k.cfg == 4) {
+      p.fault[0] = SimFault::HoseOff;
+      p.fault[1] = SimFault::SensorLow;
+      p.fault[2] = SimFault::SensorHigh;
+    }
+    g_fnv = 1469598103934665603ull;
+    EngineSim s;
+    s.configure(p, sp);
+    fnvRun(s, 20000);
+    if (k.cfg == 9) {  // configure kesken ajon: drift, letku, sammutus, rpm_set, reset
+      SimParams q = s.params();
+      q.rpm_drift = 50.0f;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.rpm_drift = 0.0f;
+      q.fault[1] = SimFault::HoseOff;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.engine_on = false;
+      s.configure(q, sp);
+      fnvRun(s, 5000);
+      q = s.params();
+      q.engine_on = true;
+      q.rpm = 1500.0f;
+      s.configure(q, sp, true);
+      fnvRun(s, 5000);
+      s.reset();
+      fnvRun(s, 5000);
+    }
+#if defined(__GLIBC__)
+    const uint64_t want = k.hash_glibc;
+#else
+    const uint64_t want = k.hash;
+#endif
+    if (g_fnv != want) {
+      char m[96];
+      std::snprintf(m, sizeof(m), "cfg %d seed %u: tiiviste %016llx, ennen S5:tä %016llx", k.cfg,
+                    static_cast<unsigned>(k.seed), static_cast<unsigned long long>(g_fnv),
+                    static_cast<unsigned long long>(want));
+      TEST_FAIL_MESSAGE(m);
+    }
+  }
+}
+
+// Piikkien arvonta on omassa PRNG-virrassaan (S5): piikeillä näyte eroaa
+// piikittömästä vain piikkikohdissa ja tasan ±spike_mv (ei leikkautumista
+// -55 kPa:n joutokäynnillä: 800…1500 mV ± 90). Kanavat ovat riippumattomia, ja
+// piikkimäärä vastaa taajuutta.
+void test_spikes_only_touch_spike_samples() {
+  const float rate = 5.0f;
+  const int n = 60000;
+  long total[kChannels] = {0, 0, 0};
+  long plus = 0, both01 = 0;
+  for (uint32_t seed = 1; seed <= 4; ++seed) {
+    const SimParams ref = spikeBase(seed);
+    SimParams sp = ref;
+    sp.spike_mv = kBenchSpikeMv;
+    sp.spike_rate_hz = rate;
+    EngineSim a, b;
+    a.configure(ref, SensorParams());
+    b.configure(sp, SensorParams());
+    for (int i = 0; i < n; ++i) {
+      const RawFrame fa = a.next();
+      const RawFrame fb = b.next();
+      TEST_ASSERT_EQUAL_UINT32(fa.seq, fb.seq);
+      bool hit[kChannels] = {false, false, false};
+      for (int c = 0; c < kChannels; ++c) {
+        const int d = static_cast<int>(fb.mv[c]) - static_cast<int>(fa.mv[c]);
+        if (d == 0) continue;
+        // Pyöristys: piikki lisätään ennen pyöristystä, 90,0 mV on kokonaisluku.
+        if (d != 90 && d != -90) {
+          char m[96];
+          std::snprintf(m, sizeof(m), "näyte %d kanava %d: ero %d mV, odotettiin ±90", i, c, d);
+          TEST_FAIL_MESSAGE(m);
+        }
+        hit[c] = true;
+        ++total[c];
+        if (d > 0) ++plus;
+      }
+      if (hit[0] && hit[1]) ++both01;
+    }
+  }
+  // Poisson: odotus 5/s · 240 s = 1200 piikkiä/kanava, σ ≈ 35. ±5σ = ±175.
+  long all = 0;
+  for (int c = 0; c < kChannels; ++c) {
+    TEST_ASSERT_INT_WITHIN(175, 1200, total[c]);
+    all += total[c];
+  }
+  // Etumerkki: binomi(3600, 1/2), σ = 30, ±5σ.
+  TEST_ASSERT_INT_WITHIN(150, all / 2, plus);
+  // Riippumattomuus: yhtäaikaisia odotetaan p² · N = 0,005² · 240 000 = 6.
+  // Jos kanavat jakaisivat arvonnan, osumia olisi ~1200.
+  TEST_ASSERT_LESS_THAN(30, both01);
+}
+
+// Ajankohdat riippuvat vain siemenestä ja taajuudesta: suurempi taajuus lisää
+// piikkejä mutta ei siirrä pienemmän taajuuden piikkejä (sama u < p -arvonta).
+// Amplitudin muutos ei siirrä ajankohtia.
+void test_spike_times_nested_by_rate() {
+  SimParams lo = spikeBase(9);
+  lo.spike_mv = 80.0f;
+  lo.spike_rate_hz = 1.0f;
+  SimParams hi = lo;
+  hi.spike_rate_hz = 3.0f;
+  hi.spike_mv = 90.0f;
+  const SimParams ref = spikeBase(9);
+  EngineSim a, b, r;
+  a.configure(lo, SensorParams());
+  b.configure(hi, SensorParams());
+  r.configure(ref, SensorParams());
+  int n_lo = 0, n_hi = 0;
+  for (int i = 0; i < 60000; ++i) {
+    const RawFrame fa = a.next();
+    const RawFrame fb = b.next();
+    const RawFrame fr = r.next();
+    for (int c = 0; c < kChannels; ++c) {
+      const int da = static_cast<int>(fa.mv[c]) - static_cast<int>(fr.mv[c]);
+      const int db = static_cast<int>(fb.mv[c]) - static_cast<int>(fr.mv[c]);
+      if (da != 0) {
+        ++n_lo;
+        // Sama ajankohta ja etumerkki suuremmalla taajuudella? Etumerkki tulee
+        // u < p/2:sta, joten se voi vaihtua, kun p kasvaa; ajankohta ei.
+        TEST_ASSERT_TRUE_MESSAGE(db != 0, "1/s:n piikki puuttui 3/s:n ajosta");
+      }
+      if (db != 0) ++n_hi;
+    }
+  }
+  TEST_ASSERT_GREATER_THAN(n_lo, n_hi);
+  TEST_ASSERT_GREATER_THAN(100, n_lo);   // 3 kanavaa · 60 s · 1/s = 180
+}
+
+// Piikki on ADC-pinnin häiriö, joten se näkyy myös vikatiloissa, mutta mitattu
+// taso ei vie vikakanavaa vikarajojen (D15: 150 / 2950 mV) sisään eikä ehjää
+// ilmanpaineessa olevaa kanavaa (2700 mV) ylärajan yli: rivit 6 ja 7 eivät
+// muutu piikeistä.
+void test_bench_spikes_stay_outside_fault_window() {
+  SimParams p;
+  p.engine_on = false;
+  p.noise_mv = 4.0f;
+  p.spike_mv = kBenchSpikeMv;
+  p.spike_rate_hz = 50.0f;   // reilusti mitattua tiheämpi: ääriarvot näkyvät
+  p.fault[0] = SimFault::SensorLow;
+  p.fault[2] = SimFault::SensorHigh;
+  const SensorParams sp;
+  EngineSim sim;
+  sim.configure(p, sp);
+  Rec r;
+  record(sim, 20000, sp, r);
+  uint16_t max0 = 0, min2 = 0xFFFF, max1 = 0, min1 = 0xFFFF;
+  for (int i = 0; i < 20000; ++i) {
+    max0 = r.mv[0][i] > max0 ? r.mv[0][i] : max0;
+    min2 = r.mv[2][i] < min2 ? r.mv[2][i] : min2;
+    max1 = r.mv[1][i] > max1 ? r.mv[1][i] : max1;
+    min1 = r.mv[1][i] < min1 ? r.mv[1][i] : min1;
+  }
+  TEST_ASSERT_LESS_THAN(sp.fault_lo_mv, max0);
+  TEST_ASSERT_GREATER_THAN(sp.fault_hi_mv, min2);
+  TEST_ASSERT_LESS_THAN(sp.fault_hi_mv, max1);
+  TEST_ASSERT_GREATER_THAN(sp.fault_lo_mv, min1);
+  // Piikit näkyvät (ei hiljaa pois päältä): ilmanpaine 2700 ± 90 mV.
+  TEST_ASSERT_GREATER_THAN(2700 + 80, max1);
+  TEST_ASSERT_LESS_THAN(2700 - 80, min1);
+  // ...myös vikakanavilla (katselmus S5; mekanismi: amplitudi on tasan
+  // ±spike_mv, ei uutta kynnystä). SensorLow 10…30 mV + 90, SensorHigh
+  // 3270…3300 mV − 90.
+  TEST_ASSERT_GREATER_OR_EQUAL(80, max0);
+  TEST_ASSERT_LESS_OR_EQUAL(3300 - 80, min2);
+}
+
+// Piikit tulevat kaikissa vikatiloissa myös moottori käynnissä (S5: "kaikissa
+// tiloissa"). Erityisesti HoseOff: WP-9:n ja S5:n letkuhystereesitesteissä irti
+// olevan letkun kanava on juuri se, jolla piikkien on oltava mukana. Verrataan
+// samaan ajoon ilman piikkejä (sama rng_-virta): ero vain piikkikohdissa,
+// leikkautumatta tasan ±spike_mv (mekanismi, ei uutta rajaa).
+void test_spikes_present_on_fault_channels_engine_on() {
+  SimParams ref;
+  ref.seed = 5;
+  ref.noise_mv = 4.0f;
+  ref.fault[0] = SimFault::SensorLow;
+  ref.fault[1] = SimFault::HoseOff;
+  ref.fault[2] = SimFault::SensorHigh;
+  SimParams sp = ref;
+  sp.spike_mv = kBenchSpikeMv;
+  sp.spike_rate_hz = 50.0f;
+  EngineSim a, b;
+  a.configure(ref, SensorParams());
+  b.configure(sp, SensorParams());
+  int low_up = 0, hose_up = 0, hose_down = 0, high_down = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const RawFrame fa = a.next();
+    const RawFrame fb = b.next();
+    for (int c = 0; c < kChannels; ++c) {
+      const int d = static_cast<int>(fb.mv[c]) - static_cast<int>(fa.mv[c]);
+      if (d == 0) continue;
+      if (c == 0 && d == 90) ++low_up;          // alaspäin leikkautuu 0 mV:iin
+      if (c == 1) {
+        TEST_ASSERT_TRUE_MESSAGE(d == 90 || d == -90, "HoseOff: piikki ei ollut ±90 mV");
+        if (d > 0) ++hose_up; else ++hose_down;
+      }
+      if (c == 2 && d == -90) ++high_down;      // ylöspäin leikkautuu 3300 mV:iin
+    }
+  }
+  // Odotus 50/s · 20 s / 2 = 500 kumpaankin suuntaan; > 0 todistaa reitin.
+  TEST_ASSERT_GREATER_THAN(0, low_up);
+  TEST_ASSERT_GREATER_THAN(0, hose_up);
+  TEST_ASSERT_GREATER_THAN(0, hose_down);
+  TEST_ASSERT_GREATER_THAN(0, high_down);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_same_seed_gives_identical_stream);
@@ -1020,5 +1339,11 @@ int main() {
   RUN_TEST(test_configure_rpm_change_keeps_phase);
   RUN_TEST(test_extreme_params_stay_in_range);
   RUN_TEST(test_resonator_survives_extreme_decay);
+  RUN_TEST(test_spikes_off_keep_stream_bit_identical);
+  RUN_TEST(test_old_seeds_reproduce_pre_s5_stream);
+  RUN_TEST(test_spikes_only_touch_spike_samples);
+  RUN_TEST(test_spike_times_nested_by_rate);
+  RUN_TEST(test_bench_spikes_stay_outside_fault_window);
+  RUN_TEST(test_spikes_present_on_fault_channels_engine_on);
   return UNITY_END();
 }

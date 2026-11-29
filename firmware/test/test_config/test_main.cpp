@@ -233,6 +233,8 @@ void test_wp9_proposed_fields_registered() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(sbx::kGroupSync, f.group, key);
   };
   // 0 = ominaisuus pois eli WP-4:n käytös (valittavissa, jos nauhoitus kumoaa arvon).
+  // mitattu lukitus (WP-9), ei päätös: rajat 0…5, 0…5 ja 0,05…2 valitsi toteuttaja;
+  // D15 hyväksyi vain oletusarvot (alla).
   range("hose_hyst_kpa", 0.0f, 5.0f);
   range("drift_tau_s", 0.0f, 5.0f);
   // Alaraja ADC-kohinan yläpuolella: 0 tekisi nollauksesta mahdottoman.
@@ -244,6 +246,7 @@ void test_wp9_proposed_fields_registered() {
   Config off;
   TEST_ASSERT_EQUAL_INT(R(SetResult::Ok), R(sbx::configSetText(off, "hose_hyst_kpa", "0")));
   TEST_ASSERT_EQUAL_INT(R(SetResult::Ok), R(sbx::configSetText(off, "drift_tau_s", "0")));
+  // mitattu lukitus (WP-9), ei päätös: zero_settle_kpa = 0 hylätään (toteuttajan alaraja).
   TEST_ASSERT_EQUAL_INT(R(SetResult::OutOfRange), R(sbx::configSetText(off, "zero_settle_kpa", "0")));
   char err[160];
   TEST_ASSERT_TRUE_MESSAGE(sbx::configValidate(off, err, sizeof(err)), err);

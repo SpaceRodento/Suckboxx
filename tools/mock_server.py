@@ -270,6 +270,9 @@ SIM_KEYS = [  # (avain, oletus, min, max, kokonaisluku)
     ("fault1", 0, 0, 3, True),
     ("fault2", 0, 0, 3, True),
     ("fault3", 0, 0, 3, True),
+    # S5: ADC-piikit (engine_sim.h spike_mv / spike_rate_hz), lisätty loppuun.
+    ("spike", 0.0, 0.0, 1000.0, False),       # mV, kSpikeMvMax
+    ("spike_rate", 0.0, 0.0, 1000.0, False),  # /s/kanava, kSpikeRateMax = kSampleRateHz
 ]
 SIM_INDEX = {k[0]: k for k in SIM_KEYS}
 
@@ -316,6 +319,9 @@ class Engine:
 
     def __init__(self, seed, sensor_err):
         self.rng = random.Random(seed)
+        # Piikit omasta virrastaan kuten engine_sim.h:ssa: piikkiasetus ei siirrä
+        # kohinan tai jitterin arvontaa.
+        self.spike_rng = random.Random(seed ^ 0x5D1CE5A5)
         self.p = default_sim()
         if sensor_err:
             # R4: anturin oma virhe ±2 kPa / muutama %, jotta nollauksen ja
@@ -425,6 +431,11 @@ class Engine:
                 meas = (1.0 + self.gain_err[c]) * kpa + self.offset[c]
                 v = min(max(vz + k * meas, lo_mv), hi_mv)
                 v = min(max(v + p["noise"] * g, 0.0), 3300.0)
+            # ADC-piikki (S5) kaikissa tiloissa; arvonta joka näytteellä.
+            u = self.spike_rng.random()
+            prob = min(max(p["spike_rate"], 0.0), 1000.0) * DT
+            if u < prob and p["spike"] > 0.0:
+                v = min(max(v + (p["spike"] if u < 0.5 * prob else -p["spike"]), 0.0), 3300.0)
             mv[c] = int(v + 0.5)
         for c in range(KCH):
             z = self.res[c] * self.rot
@@ -542,7 +553,7 @@ class ChanDsp:
         return st
 
 
-def rpm_estimate(chs, dsps):
+def rpm_estimate(chs, dsps, cfg):
     """RpmEstimate: kanavien rpm:ien mediaani, hajonta rpm_hist jakson yli."""
     cand = [(c["rpm"], i) for i, c in enumerate(chs) if c["pulse"] and c["rpm"] is not None]
     if not cand:
@@ -550,7 +561,10 @@ def rpm_estimate(chs, dsps):
     cand.sort()
     rpm, idx = cand[len(cand) // 2]
     hist = list(dsps[idx].rpm_hist)
-    if len(hist) < 4:  # "jaksoja riittävästi" (§4.2): hajonta ei kerro 1-3 jaksosta mitään
+    # "Jaksoja riittävästi" kuten dsp.h configure(): min_rpm_periods_ = rpm_hist / 2,
+    # vähintään 2 (oletus 16 -> 8 jaksoa, ~1 s joutokäynnillä). Aiempi kiinteä 4 lukitsi
+    # mockin 850 rpm:llä 0,77 s laitetta aiemmin, nyt ero 0,17 s (S4, check_mock_parity.py).
+    if len(hist) < max(2, int(cfg["rpm_hist"]) // 2):
         return {"valid": False, "rpm": rpm, "sd": 0.0, "cv": 0.0}
     mu = sum(hist) / len(hist)
     sd = math.sqrt(sum((h - mu) ** 2 for h in hist) / (len(hist) - 1))
@@ -612,9 +626,16 @@ class StatusMachine:
         self.configure(cfg)
 
     def configure(self, cfg):
+        # Letkuvian hystereesin muisti säilyy, jos letkuvian rajat eivät muutu
+        # (status.h configure, S12): masterin vaihto ei muuta letkun tilaa.
+        old = getattr(self, "p", None)
+        keep = (old is not None and old["hose_off_kpa"] == cfg["hose_off_kpa"]
+                and old["hose_hyst_kpa"] == cfg["hose_hyst_kpa"])
+        latched = list(self.hose_latched) if keep else [False] * KCH
         self.p = dict(cfg)
         self.master = int(cfg["master"]) if int(cfg["master"]) < KCH else 0
         self.reset()
+        self.hose_latched = latched
 
     def reset(self):
         self.last_t = None
@@ -715,9 +736,10 @@ class StatusMachine:
             elif not others:
                 cond[i] = "idle"
             elif (abs(c["level"]) < p["hose_off_kpa"] + (p["hose_hyst_kpa"] if self.hose_latched[i] else 0.0)
-                  and now - self.lost_since[i] >= self.HOSE_HOLD_S):
+                  and (self.hose_latched[i] or now - self.lost_since[i] >= self.HOSE_HOLD_S)):
                 # Rivi 6 pitoajan jälkeen: käynnistyksessä ja sammutuksessa kanavat saavat ja
                 # menettävät pulssin eri sykleillä (WP-2c). Poistuminen hystereesillä (WP-9).
+                # Muistissa oleva kanava on jo täyttänyt pitoajan (configure, S12).
                 cond[i] = "hose"
             elif now - self.lost_since[i] >= p["off_hold_s"]:
                 cond[i] = "blocked"
@@ -1033,7 +1055,7 @@ class Device:
         now_s = self.n * DT
         self.chs = [self.dsps[c].state(self.n, self.cfg, self.gain[c], self.offset[c])
                     for c in range(KCH)]
-        self.est = rpm_estimate(self.chs, self.dsps)
+        self.est = rpm_estimate(self.chs, self.dsps, self.cfg)
         self.result = self.status.update(self.chs, self.est, self.zero_valid, self.gain_valid, now_s)
         if self.result["auto_zero"] and self.capture is None:
             res = self._zero()

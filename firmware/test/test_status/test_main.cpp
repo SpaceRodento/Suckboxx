@@ -174,9 +174,61 @@ void assertActMatchesAdvice(const StatusResult& r) {
   if (want_ch >= 0) TEST_ASSERT_EQUAL_INT_MESSAGE(want_open ? 1 : 0, r.act_open ? 1 : 0, r.advice);
 }
 
+// ch[i].cond vastaa tilaa (S1-katselmus, löydös 7 ja vastaus 2). Päättäjä
+// docs/firmware.md §5:n cond-taulukko (nimet D15, 31.10.2026) ja §4.7:n
+// prioriteetti:
+// - tuomio- ja rpm-tilat (rivit 3/4a/4b, 9) vaativat jokaisen kanavan pulssin
+//   ilman vikaa: kaikki ok tai sat;
+// - no_signal (rivit 1+8, D10): ei pulssia missään -> kaikki idle;
+// - fault_hose (rivi 6 + laajennus): vikakanava hose tai blocked;
+// - fault_sensor (rivi 7): vikakanava sensor;
+// - fault_master (rivi 12): masterin oma sensor, hose tai blocked (§5).
+// Unstable-tilaa ei rajata: siinä voi olla mitä tahansa ohimenevää.
+void assertCondMatchesState(const StatusResult& r) {
+  using sbx::ChannelCond;
+  char msg[160];
+  std::snprintf(msg, sizeof(msg), "tila %s, fault_ch %d, cond %d/%d/%d: %s",
+                sbx::syncStateKey(r.state), static_cast<int>(r.fault_ch),
+                static_cast<int>(r.ch_cond[0]), static_cast<int>(r.ch_cond[1]),
+                static_cast<int>(r.ch_cond[2]), r.headline);
+  switch (r.state) {
+    case SyncState::Synced:
+    case SyncState::Near:
+    case SyncState::OutOfSync:
+    case SyncState::RpmTooHigh:
+      for (int i = 0; i < kChannels; ++i) {
+        const ChannelCond c = r.ch_cond[i];
+        TEST_ASSERT_TRUE_MESSAGE(c == ChannelCond::Ok || c == ChannelCond::Sat, msg);
+      }
+      break;
+    case SyncState::NoSignal:
+      for (int i = 0; i < kChannels; ++i) {
+        TEST_ASSERT_TRUE_MESSAGE(r.ch_cond[i] == ChannelCond::Idle, msg);
+      }
+      break;
+    case SyncState::FaultHose:
+    case SyncState::FaultSensor:
+    case SyncState::FaultMaster: {
+      TEST_ASSERT_TRUE_MESSAGE(r.fault_ch >= 0 && r.fault_ch < kChannels, msg);
+      const ChannelCond c = r.ch_cond[r.fault_ch];
+      if (r.state == SyncState::FaultHose) {
+        TEST_ASSERT_TRUE_MESSAGE(c == ChannelCond::Hose || c == ChannelCond::Blocked, msg);
+      } else if (r.state == SyncState::FaultSensor) {
+        TEST_ASSERT_TRUE_MESSAGE(c == ChannelCond::Sensor, msg);
+      } else {
+        TEST_ASSERT_TRUE_MESSAGE(
+            c == ChannelCond::Sensor || c == ChannelCond::Hose || c == ChannelCond::Blocked, msg);
+      }
+      break;
+    }
+    case SyncState::Unstable:
+      break;
+  }
+}
+
 // Teksti mahtuu puskuriin katkeamatta: NUL löytyy ja tilaa jää vähintään yksi
 // tavu (snprintf olisi katkaissut täsmälleen täyteen). Lisäksi kelvollista UTF-8:aa,
-// ja act vastaa tekstiä.
+// act vastaa tekstiä ja cond tilaa.
 void assertTextSane(const StatusResult& r) {
   const size_t hl = strnlen(r.headline, sizeof(r.headline));
   const size_t al = strnlen(r.advice, sizeof(r.advice));
@@ -187,6 +239,7 @@ void assertTextSane(const StatusResult& r) {
   TEST_ASSERT_TRUE_MESSAGE(utf8Valid(r.headline), r.headline);
   TEST_ASSERT_TRUE_MESSAGE(utf8Valid(r.advice), r.advice);
   assertActMatchesAdvice(r);
+  assertCondMatchesState(r);
 }
 
 void assertNoVerdict(const StatusResult& r) {
@@ -344,6 +397,8 @@ void test_row1_no_auto_zero_in_fault_state_even_near_zero() {
 // WP-9 (d, e): automaattinen ja käsin tehty nollaus käyttävät samaa
 // vakausporttia: tason vaihteluväli 1 s:n ikkunassa < zero_settle_kpa. Raja
 // on tiukka (<) ja koskee jokaista kanavaa. Ikkuna nollautuu configure():ssa.
+// mitattu lukitus (WP-9), ei päätös: tiukka <, off_hold_s < 1 s nollaa vasta
+// kZeroSettleWindowS:n kohdalla ja NaN tyhjentää historian ovat toteuttajan valintoja.
 void test_row1_settle_gate_edges() {
   const StatusParams def = params();
   // Yksi kanava värähtelee juuri rajan yli: ei nollausta koskaan.
@@ -889,6 +944,8 @@ void test_row5_drift_filter_rejects_update_noise() {
   TEST_ASSERT_EQUAL_INT(0, flagged);
   g_lcg = 99u;
   driftRun(30.0f, 0.0625f, 0.0625f, 30.0f, flagged, counted, def, 4.0f * def.drift_tau_s);
+  // mitattu lukitus (WP-9), ei päätös: > 3/4 ajasta ja ±30 rpm:n kohinaskenaario
+  // ovat toteuttajan; §8:n rivi 5 ei määrää osuutta.
   TEST_ASSERT_GREATER_THAN(counted * 3 / 4, flagged);
 }
 
@@ -1060,6 +1117,8 @@ void test_row6_hose_fault_does_not_flicker_at_threshold() {
     if (std::strcmp(r.headline, prev.headline) != 0) ++head_changes;
     prev = r;
   }
+  // mitattu lukitus (WP-9), ei päätös: > 10 tilan- ja > 50 otsikonvaihtoa dokumentoivat
+  // ongelman ilman hystereesiä, eivät ole vaatimus.
   TEST_ASSERT_GREATER_THAN(10, state_changes);
   TEST_ASSERT_GREATER_THAN(50, head_changes);
   // Oletus (hystereesi): kerran sisään, pysyy - sama vika, sama teksti.
@@ -1079,6 +1138,8 @@ void test_row6_hose_fault_does_not_flicker_at_threshold() {
   TEST_ASSERT_EQUAL_INT(1, entries);
 }
 
+// mitattu lukitus (WP-9), ei päätös: vain yhtäjaksoinen HoseOff pitää laajennetun
+// rajan (hystereesimuistin semantiikka on toteuttajan).
 void test_row6_hysteresis_exit_and_reentry() {
   const StatusParams def = params();
   const float exit_kpa = def.hose_off_kpa + def.hose_hyst_kpa;   // 2,2
@@ -1113,11 +1174,14 @@ void test_row6_hysteresis_exit_and_reentry() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
 }
 
-// Rivi 6 + D7: masterin vaihto (configure) aloittaa uuden jakson, jossa myös
-// hystereesin muisti on tyhjä (§4.7: "Masterin vaihto nollaa ajastimet").
-// Hystereesialueella (2,0-2,2 kPa) oleva kanava ei siksi palaa "irti"-tilaan,
-// vaan sisääntulosääntö pätee alusta: ensin "odota", off_hold_s:n jälkeen tukos.
-void test_row6_hysteresis_memory_cleared_by_configure() {
+// Rivi 6 + D7 (S12): masterin vaihto on tavallinen toimenpide kesken säädön
+// (D7), eikä se muuta letkun fyysistä tilaa. Hystereesialueella (2,0-2,2 kPa)
+// irti oleva letku pitää siksi otsikkonsa configure()n yli joka kierroksella
+// (ei "Odota"-välähdystä eikä vaihtoa "ei pulssia" -tekstiin).
+// Päättäjä: käytösmatriisin rivi 6 (letkuvika) ja D7; mekanismi S12-paketista
+// (S1-katselmus, löydös 6). Kesto off_hold_s + 1 s kattaa sekä "Odota"-jakson
+// että sen jälkeisen tukosluokituksen, joita vanha käytös näytti.
+void test_row6_hysteresis_memory_survives_master_change() {
   const StatusParams def = params();
   StatusInput in = idleSynced();
   settle(in);
@@ -1130,10 +1194,50 @@ void test_row6_hysteresis_memory_cleared_by_configure() {
   StatusParams p = params();
   p.master = 2;
   g.sm.configure(p);
-  r = g.run(in, 1.0f);
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
-  r = g.run(in, def.off_hold_s);
+  TEST_ASSERT_EQUAL_INT(2, g.sm.master());
+  const int n = static_cast<int>((def.off_hold_s + 1.0f) / kDt);
+  for (int k = 0; k < n; ++k) {
+    r = g.step(in);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::FaultHose), static_cast<int>(r.state));
+    TEST_ASSERT_EQUAL_INT(1, r.fault_ch);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei alipainetta, tarkista letku", r.headline);
+  }
+  // Muisti on yhä sama mekanismi: raja + hystereesi ylittyy -> rivin 6 laajennus.
+  // configure() aloitti ajastimet alusta, joten tukos vaatii off_hold_s:n siitä.
+  dropPulse(in, 1, -(def.hose_off_kpa + def.hose_hyst_kpa + 0.02f));
+  r = g.step(in);
   TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei pulssia, tarkista letku", r.headline);
+}
+
+// Rivi 6 (S12): jos letkuvian rajat muuttuvat, vanha muisti kuvasi eri rajoja,
+// joten se nollataan ja sisääntulosääntö pätee alusta: hystereesialueella oleva
+// kanava on ensin "odota" ja off_hold_s:n jälkeen tukos. Päättäjä: S12-paketti
+// ("jos ne muuttuvat, nollaus on perusteltu"). Uudet arvot 0,3 ja 1,95 kPa ovat
+// vain testin syötteitä (config.h:n rajojen sisällä), eivät ehdotuksia.
+void test_row6_hysteresis_memory_cleared_when_hose_limits_change() {
+  const StatusParams def = params();
+  for (int which = 0; which < 2; ++which) {
+    g.begin();
+    StatusInput in = idleSynced();
+    settle(in);
+    dropPulse(in, 1, -1.5f);
+    StatusResult r = hoseHold(in);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::FaultHose), static_cast<int>(r.state));
+    dropPulse(in, 1, -(def.hose_off_kpa + 0.1f));
+    r = g.step(in);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei alipainetta, tarkista letku", r.headline);
+    StatusParams p = params();
+    if (which == 0) {
+      p.hose_hyst_kpa = 0.3f;   // 2,1 kPa olisi yhä uuden hystereesin sisällä
+    } else {
+      p.hose_off_kpa = 1.95f;   // 2,1 kPa olisi yhä vanhan muistin sisällä (1,95 + 0,2)
+    }
+    g.sm.configure(p);
+    r = g.run(in, 1.0f);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
+    r = g.run(in, def.off_hold_s);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei pulssia, tarkista letku", r.headline);
+  }
 }
 
 // Rivi 6 vs. 7: anturivian aika ei ole "pulssittomuutta". Kun anturi toipuu
@@ -1320,7 +1424,10 @@ void test_d11_never_green_without_zero() {
                            r.advice);
   TEST_ASSERT_TRUE(r.show_verdict);
   TEST_ASSERT_TRUE(r.show_bars);
-  // D11: ero voi olla pelkkää offsetia -> nollausohje, ei ruuvineuvoa.
+  // Ero alle tol_green_kpa: ei ruuvineuvoa vaan nollausohje, joten act = -1.
+  // Päättäjä firmware.md §5 (act vain ruuvineuvon kanssa, ero yli tol_green_kpa) ja
+  // D15:n kohta 6 (31.10.2026: kalibroimattomana ruuvineuvo annetaan rajan yli).
+  // D11 kieltää vain vihreän, ei ruuvineuvoa.
   TEST_ASSERT_EQUAL_INT(-1, r.act_ch);
   assertTextSane(r);
   // Kun nollaus on tehty, sama tilanne on vihreä.
@@ -1447,6 +1554,8 @@ void test_channel_cond_follows_matrix_rows() {
   assertConds(r, ChannelCond::Sensor, ok, ok);   // rivi 12: masterin oma vika näkyy
 }
 
+// mitattu lukitus (WP-10), ei päätös: Sat vaatii pitoajan ja kanavan oman
+// leikkautumisen; firmware.md §5:n taulukon rivin kirjoitti sama toteuttaja.
 void test_channel_cond_sat_needs_hold_and_own_clipping() {
   // Rivi 10: Sat vasta kun flag_saturation on noussut (kSatHoldS), ja vain
   // kanavalle, joka itse leikkautuu.
@@ -1811,7 +1920,8 @@ int main() {
   RUN_TEST(test_row6_realistic_disconnect_sequence);
   RUN_TEST(test_row6_hose_fault_does_not_flicker_at_threshold);
   RUN_TEST(test_row6_hysteresis_exit_and_reentry);
-  RUN_TEST(test_row6_hysteresis_memory_cleared_by_configure);
+  RUN_TEST(test_row6_hysteresis_memory_survives_master_change);
+  RUN_TEST(test_row6_hysteresis_memory_cleared_when_hose_limits_change);
   RUN_TEST(test_row6_hold_times_restart_after_sensor_fault);
   RUN_TEST(test_row6_two_hoses_off);
   RUN_TEST(test_row6_mixed_hose_faults_generic_text);

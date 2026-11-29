@@ -1,0 +1,26 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): korotettu joutokäynti 1100 rpm synkassa,
+# nollaus tehty mutta vahvistuskalibrointi puuttuu (rivi 11, D11). Totuus: kanavien
+# keskiarvot -54,6 / -55,3 / -55,0 kPa, spread 0,7 kPa. Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=1100 err1=0.4 err2=-0.3 noise=4 --seconds 5.5 \
+#     --seed 21 --gain-valid 0 --out firmware/test/data/recordings/sim_row11_uncal_gain.csv
+# noise=4 mV kuten sim_idle_synced. Otsakkeessa zero_valid=1 ja gain_valid=0.
+# Joutokäynnin oletusalipaine (base -55, xtalk 0, ei paluuaaltoa): ei Avoimet 6:n heikkoa
+# aluetta. Vrt. sim_row11_uncal_zero: sama ilman nollausta ei ole koskaan vihreä.
+# Mitattu 29.11.2026: ensimmäinen tuomio 4,108 s, synced loppuun, rpm 1100,5 ± 4,2.
+
+lock_min_s=3.0            # D12 / rivi 3: vakaa >= stable_hold_s (3 s) ennen tuomiota
+lock_max_s=6.0            # rivi 2 -> 3 (test_integration test_row2)
+never_states=fault_sensor,fault_hose,fault_master,rpm_too_high   # §8: ehjät kanavat; D12: rpm <= 3000
+
+from_s=lock
+allowed_states=synced     # D11: puuttuva vahvistus on vain varoitus, vihreä sallittu (test_row11_missing_gain_is_warning_only); D2: 0,7 <= 1,5
+final_state=synced
+headline=Synkronoitu      # rivi 3 (status.h, test_row3)
+advice_prefix=Valmis: ero # rivi 3 (test_row3)
+rpm=1100                  # rivi 3: tarkkuus 1 % (test_row3_idle_synced)
+rpm_tol=11
+spread_median_min=0.55    # D1/D2: totuus 0,7 kPa ± 0,15 (test_integration assertVerdict)
+spread_median_max=0.85
+spread_p95_max=1.5        # D2: vihreän raja
+flags_always=uncal_gain   # rivi 11 / D11: KALIBROIMATON-varoitus koko ikkunan ajan
+flags_never=uncal_zero,sat   # D11: nollaus voimassa; rivi 10: -55 kPa ei leikkaudu

@@ -8,7 +8,7 @@
 //
 //   replay <csv> [--set avain=arvo ...] [--jsonl out.jsonl] [--no-cal]
 //                [--expect x.expect] [--from S|lock] [--poll-ms 4] [--tick-ms 50]
-//   replay --sim [avain=arvo ...] --seconds N --out x.csv [--seed S]
+//   replay --sim [avain=arvo ...] [--at S avain=arvo ...] --seconds N --out x.csv [--seed S]
 //                [--set avain=arvo ...] [--zero-valid 0|1] [--gain-valid 0|1]
 //
 // Toisto:
@@ -42,11 +42,20 @@
 //                nollaus antaisi offsetin 0; otsake kertoo sen tehdyksi, jotta
 //                toisto voi näyttää vihreää (D11). 0 = kuin laite ilman nollausta.
 //   --gain-valid otsakkeen gain_valid (oletus 0: ei vahvistuskalibrointia, rivi 11).
+//   --at S       tapahtuma: seuraavat avain=arvo-parit (seuraavaan --at:iin tai
+//                muuhun valitsimeen asti) ovat yksi POST /api/sim hetkellä S
+//                (näyte round(S · 1000), oltava < näytteiden määrä). Sama polku kuin
+//                laitteella: parit yhdistetään sim.params():iin ja configure(p,
+//                sensor, rpm_set), joten esim. driftin muutos jatkaa nykyisestä
+//                kierrosluvusta (sim_api.h). Toistettavissa; samanaikaiset
+//                tapahtumat annetussa järjestyksessä (S4, tools/check_mock_parity.py).
 // Otsakkeen loppuun (ennen sarakeriviä) lisätään sim_seed= ja sim= (GET
-// /api/sim -muotoinen JSON), jotta nauhoituksen totuus on tiedostossa.
+// /api/sim -muotoinen JSON), jotta nauhoituksen totuus on tiedostossa, ja
+// jokaisesta tapahtumasta sim_at=S:avain=arvo&... (S sekunteina, näytteen tarkkuudella).
 //
 // Poistumiskoodi: 0 = OK, 1 = virhe tai rikottu odotus, 2 = käyttövirhe.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -69,7 +78,7 @@ int usage(const char* why) {
                "käyttö:\n"
                "  replay <csv> [--set avain=arvo ...] [--jsonl out.jsonl] [--no-cal]\n"
                "               [--expect x.expect] [--from S|lock] [--poll-ms 4] [--tick-ms 50]\n"
-               "  replay --sim [avain=arvo ...] --seconds N --out x.csv [--seed S]\n"
+               "  replay --sim [avain=arvo ...] [--at S avain=arvo ...] --seconds N --out x.csv [--seed S]\n"
                "               [--set avain=arvo ...] [--zero-valid 0|1] [--gain-valid 0|1]\n");
   return 2;
 }
@@ -196,6 +205,39 @@ void printSummary(const sbx::rec::Summary& s) {
   }
 }
 
+// --at: yksi POST /api/sim kesken nauhoituksen.
+struct SimEvent {
+  float at_s = 0.0f;
+  uint32_t at = 0;  // näyte
+  std::vector<MetaEntry> pairs;
+};
+
+// Kuten recording.h simToCsv, mutta tapahtumat sovelletaan ennen näytettä ev.at
+// laitteen /api/sim-polulla (sim_api.h simApplyForm + EngineSim::configure).
+// Parit on tarkistettu jäsennyksessä, joten simSetText ei tässä hylkää.
+bool simEventsToCsv(const sbx::SimParams& sp, const sbx::Config& cfg, const sbx::Calibration& cal,
+                    uint32_t samples, const std::vector<SimEvent>& events, std::string& out) {
+  sbx::EngineSim sim;
+  sim.configure(sp, cfg.sensor);
+  std::vector<sbx::RawSample> mem(samples);
+  sbx::RawRing ring(mem.data(), mem.size());
+  size_t e = 0;
+  for (uint32_t i = 0; i < samples; ++i) {
+    for (; e < events.size() && events[e].at == i; ++e) {
+      sbx::SimParams p = sim.params();
+      bool rpm_set = false;
+      for (const MetaEntry& m : events[e].pairs) {
+        if (sbx::simSetText(p, m.key.c_str(), m.value.c_str()) != sbx::SimSetResult::Ok) return false;
+        if (m.key == "rpm") rpm_set = true;
+      }
+      sim.configure(p, cfg.sensor, rpm_set);
+    }
+    ring.push(sim.next());
+  }
+  out = sbx::rec::ringToCsv(ring, cfg, cal);
+  return true;
+}
+
 int runSim(const std::vector<std::string>& args) {
   sbx::SimParams sp;
   sbx::Config cfg;
@@ -205,11 +247,22 @@ int runSim(const std::vector<std::string>& args) {
   float seconds = 0.0f;
   std::string out;
   bool want_pairs = false;
+  std::vector<SimEvent> events;
+  bool in_event = false;
   for (size_t i = 0; i < args.size(); ++i) {
     const std::string& a = args[i];
     const bool has_next = i + 1 < args.size();
     if (a == "--sim") {
       want_pairs = true;
+      in_event = false;
+    } else if (a == "--at" && has_next) {
+      SimEvent ev;
+      if (!sbx::rec::detail::parseFloat(args[++i], ev.at_s) || !(ev.at_s >= 0.0f)) {
+        return usage("--at: odotetaan sekunteja >= 0");
+      }
+      events.push_back(ev);
+      want_pairs = true;
+      in_event = true;
     } else if (a == "--seconds" && has_next) {
       if (!sbx::rec::detail::parseFloat(args[++i], seconds) || !(seconds > 0.0f)) {
         return usage("--seconds: odotetaan positiivista lukua");
@@ -238,8 +291,12 @@ int runSim(const std::vector<std::string>& args) {
       want_pairs = false;
     } else if (want_pairs && a.compare(0, 2, "--") != 0) {
       MetaEntry m;
-      if (!splitPair(a, m)) return usage("--sim: odotetaan avain=arvo");
-      const sbx::SimSetResult r = sbx::simSetText(sp, m.key.c_str(), m.value.c_str());
+      if (!splitPair(a, m)) return usage(in_event ? "--at: odotetaan avain=arvo" : "--sim: odotetaan avain=arvo");
+      // Tapahtuman pari tarkistetaan erillisellä kopiolla (avain ja arvo kelpaavat
+      // aina, rajaus kuten POSTissa); varsinainen arvo sovelletaan hetkellä S.
+      sbx::SimParams scratch = sp;
+      const sbx::SimSetResult r = sbx::simSetText(in_event ? scratch : sp, m.key.c_str(), m.value.c_str());
+      if (in_event && r == sbx::SimSetResult::Ok) events.back().pairs.push_back(m);
       if (r == sbx::SimSetResult::UnknownKey) {
         std::fprintf(stderr, "replay: tuntematon simulaattoriparametri: %s\n", m.key.c_str());
         return 1;
@@ -266,10 +323,28 @@ int runSim(const std::vector<std::string>& args) {
     return 1;
   }
   const uint32_t samples = static_cast<uint32_t>(n_f);
+  for (SimEvent& ev : events) {
+    const float at_f = std::round(ev.at_s * static_cast<float>(sbx::kSampleRateHz));
+    if (!(at_f < static_cast<float>(samples))) {
+      std::fprintf(stderr, "replay: --at %.3f: nauhoitus on %.3f s\n", static_cast<double>(ev.at_s),
+                   static_cast<double>(seconds));
+      return 1;
+    }
+    ev.at = static_cast<uint32_t>(at_f);
+  }
+  // Ajan mukaan, samanaikaiset annetussa järjestyksessä.
+  std::stable_sort(events.begin(), events.end(),
+                   [](const SimEvent& x, const SimEvent& y) { return x.at < y.at; });
   std::string csv;
   std::string err;
-  if (!sbx::rec::simToCsv(sp, cfg, cal, samples, csv, err)) {
-    std::fprintf(stderr, "replay: %s\n", err.c_str());
+  if (events.empty()) {
+    // Ilman tapahtumia sama polku kuin ennen --at:ia (goldenit ja test_replay).
+    if (!sbx::rec::simToCsv(sp, cfg, cal, samples, csv, err)) {
+      std::fprintf(stderr, "replay: %s\n", err.c_str());
+      return 1;
+    }
+  } else if (!simEventsToCsv(sp, cfg, cal, samples, events, csv)) {
+    std::fprintf(stderr, "replay: tapahtuman soveltaminen epäonnistui\n");
     return 1;
   }
   // Totuus talteen: simulaattorin parametrit otsakkeen loppuun ennen sarakeriviä.
@@ -286,7 +361,17 @@ int runSim(const std::vector<std::string>& args) {
   char prov[sbx::kSimJsonSize + 96];
   std::snprintf(prov, sizeof(prov), "# generator=tools/replay --sim\n# sim_seed=%lu\n# sim=%s\n",
                 static_cast<unsigned long>(sp.seed), json);
-  csv.insert(cols + 1, prov);
+  std::string head(prov);
+  for (const SimEvent& ev : events) {
+    char at[32];
+    std::snprintf(at, sizeof(at), "# sim_at=%.3f:", static_cast<double>(ev.at) / 1000.0);
+    head += at;
+    for (size_t k = 0; k < ev.pairs.size(); ++k) {
+      head += (k > 0 ? "&" : "") + ev.pairs[k].key + "=" + ev.pairs[k].value;
+    }
+    head += "\n";
+  }
+  csv.insert(cols + 1, head);
   if (!writeFile(out, csv)) {
     std::fprintf(stderr, "replay: ei voi kirjoittaa: %s\n", out.c_str());
     return 1;
