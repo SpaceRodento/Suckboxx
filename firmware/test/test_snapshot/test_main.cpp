@@ -566,6 +566,8 @@ void test_cond_keys_and_act_range() {
   TEST_ASSERT_EQUAL_STRING("blocked", sbx::channelCondKey(ChannelCond::Blocked));
   TEST_ASSERT_EQUAL_STRING("sensor", sbx::channelCondKey(ChannelCond::Sensor));
   // Tuntematon arvo ei ole koskaan "ok" (UI näyttäisi kanavan mittaavana).
+  // mitattu lukitus (WP-10), ei päätös: tuntematon -> "sensor" ja alla act_ch alueen
+  // ulkopuolella -> null ovat toteuttajan valitsemia (turvallinen suunta).
   TEST_ASSERT_EQUAL_STRING("sensor", sbx::channelCondKey(static_cast<ChannelCond>(200)));
   // act_ch kanava-alueen ulkopuolella -> null, ei kanavaa, jota ei ole.
   ViewRig g;

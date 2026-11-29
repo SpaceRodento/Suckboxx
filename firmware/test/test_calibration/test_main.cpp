@@ -211,6 +211,8 @@ void test_zero_settle_gate_order_and_edges() {
     assertCalEqual(before, cal);  // hylätty ei koske kalibrointiin
   }
   // Ilmanpaine-ehto tarkistetaan ensin: alipaineessa teksti kertoo sen eikä "odota".
+  // mitattu lukitus (WP-9), ei päätös: järjestys NotAtmosphere ennen NotSettledia
+  // on toteuttajan valinta (S1-katselmus, löydös 2).
   Calibration cal;
   const float vac[kChannels] = {0.0f, -6.0f, 0.0f};
   const float moving[kChannels] = {0.0f, 2.0f, 0.0f};
@@ -637,6 +639,7 @@ void test_cal_result_text() {
   TEST_ASSERT_NOT_NULL(std::strstr(sbx::calResultText(CalResult::Mismatch), "T-haara"));
   TEST_ASSERT_NOT_NULL(std::strstr(sbx::calResultText(CalResult::GainOutOfRange), "mv_per_kpa"));
   // WP-9: odottaminen riittää (juuri sammutettu moottori), ei vikaa.
+  // mitattu lukitus (WP-9), ei päätös: sana "Odota" on toteuttajan tekstivalinta.
   TEST_ASSERT_NOT_NULL(std::strstr(sbx::calResultText(CalResult::NotSettled), "Odota"));
   TEST_ASSERT_EQUAL_INT(7, asInt(CalResult::NotSettled));   // lisätty loppuun (§4.3)
   TEST_ASSERT_NOT_NULL(sbx::calResultText(static_cast<CalResult>(42)));

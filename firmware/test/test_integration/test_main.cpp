@@ -1340,10 +1340,13 @@ void test_wp9_auto_zero_after_shutdown_timeline() {
     TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_nosig);
     TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_zero);
     atLeast(oh - 1e-3f, t_zero - t_nosig, "rivi 1: nollaus ennen off_hold_s:ää");
+    // mitattu lukitus (WP-9), ei päätös: toteutuksen osuus (taso-EMA:n häntä) <= 0,25 s;
+    // paketti sanoi vain "lyhennetään".
     atMost(pt + oh + 0.25f, t_zero, "e: toteutuksen osuus yli 0,25 s");
     if (t_zero > t_max) t_max = t_zero;
     // Nollaus osui ilmanpaineeseen: offset = anturin ryöminyt nolla (R4).
     const SimParams& sp = b.params();
+    // mitattu lukitus (WP-9), ei päätös: offsetin toleranssi ±0,05 kPa EngineSimillä.
     for (int i = 0; i < kChannels; ++i) {
       TEST_ASSERT_FLOAT_WITHIN(0.05f, -sp.sensor_offset_kpa[i], b.p.calibration().offset_kpa[i]);
     }
@@ -1382,6 +1385,8 @@ void test_wp9_manual_zero_waits_for_settled_level() {
     // 1 s:n vaihtelu < 0,1 kPa (4,08 s sammutuksesta).
     const float t_ok = 1.5f + b.runUntil([&] { return b.p.zeroNow() == CalResult::Ok; }, 5.0f);
     report("d: sammutus -> käsin nollaus hyväksytään", t_ok);
+    // mitattu lukitus (WP-9), ei päätös: hyväksyntähetki 3,9–4,3 s ja offset ±0,05 kPa
+    // mitattu EngineSimillä (4,08 s); paketti ei määrää aikaikkunaa.
     atLeast(3.9f, t_ok, "d: hyväksyttiin vielä laskeva taso");
     atMost(4.3f, t_ok, "d: vakaa taso hylättiin");
     for (int i = 0; i < kChannels; ++i) TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.0f, b.p.calibration().offset_kpa[i]);
@@ -1475,6 +1480,8 @@ void test_wp9_settle_gate_ignores_adc_noise() {
     std::snprintf(m, sizeof(m), "d/e: kohina %.0f mV RMS -> tason 1 s:n vaihtelu enintään %.3f kPa (raja %.2f)",
                   static_cast<double>(nz), static_cast<double>(worst), static_cast<double>(limit));
     TEST_MESSAGE(m);
+    // mitattu lukitus (WP-9), ei päätös: varmuuskertoimet (4 mV -> <= 0,5 · raja,
+    // 8 mV -> <= raja) valitsi toteuttaja; kohinatasot jatko.md:stä.
     atMost(nz <= 4.0f ? 0.5f * limit : limit, worst, "d/e: kohina lähellä vakausrajaa");
   }
 }
@@ -1538,9 +1545,12 @@ void test_wp9_drift_ignores_rpm_noise() {
       ++ticks;
       if (b.st().flag_drift) ++on;
     }
+    // mitattu lukitus (WP-9), ei päätös: lippu päällä > 90 % rampin tickeistä.
     TEST_ASSERT_GREATER_THAN(ticks * 9 / 10, on);
   }
   report("b: 60 rpm / 2 s -> ajautumislippu (pahin 4 siemenestä)", worst);
+  // mitattu lukitus (WP-9), ei päätös: tunnistusviive <= 3,5 s (mitattu 3,07 s);
+  // §8:n rivi 5 ei määrää viivettä.
   atMost(3.5f, worst, "b: 60 rpm / 2 s tunnistuu liian hitaasti");
 }
 
