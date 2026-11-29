@@ -25,11 +25,17 @@
 // Dsp saa kaikki kolme kanavaa samalla näytteellä. Vuotopulssin (xtalk) keskellä
 // sen aiheuttanut sylinteri on omassa imussaan, joten sen kanava putoaa samaan
 // aikaan 1/xtalk-kertaisesti; oman pulssin keskellä muut kanavat näkevät vain
-// vuodon. Pulssi on oma, kun sen pudotus (huipusta ennen pulssia
-// keskikohtaan) on >= kOwnMargin (25 %) suurempi kuin minkään muun kanavan
-// samanaikainen pudotus: vuodolla ero on negatiivinen, yhteisellä alipaineen
-// askeleella ~0, omalla pulssilla 1 - xtalk >= 0,5. Suhde ei riipu
-// sylinterien pulssien keskinäisestä koosta. Vertailu tehdään AINA muihin
+// vuodon. Pulssi on kuoppa: pudotus (huipusta ennen pulssia keskikohtaan) ja
+// nousu (keskikohdasta nykyhetkeen). Se on oma, kun jokaisen muun kanavan
+// samanaikainen kuoppa on pienempi - pudotus TAI nousu enintään (1 -
+// kOwnMargin) x oma - eikä mikään muu pudonnut kanava nouse vuodon omistajan
+// tavoin (>= kLeakRise x oma nousu). Vuodolla omistaja putoaa ja nousee
+// 1/xtalk-kertaisesti, yhteisellä alipaineen askeleella kaikki yhtä paljon,
+// omalla pulssilla muut xtalk-kertaisesti. Suhde ei riipu sylinterien
+// pulssien keskinäisestä koosta. Positiivinen paluuaalto (H1) heti imun
+// jälkeen tekee muihin kanaviin pelkän pudotuksen (edeltävän sylinterin aalto
+// laskee oman pulssin aikana) tai pelkän nousun (seuraavan sylinterin imu
+// nousee aaltoonsa), ei kuoppaa (ks. isOwn). Vertailu tehdään AINA muihin
 // kanaviin lukituksesta riippumatta - fysikaalinen tieto on olemassa
 // käynnistyksestä lähtien, joten kanava ei voi lukittua vuotojen rytmiin.
 // Tasainen kanava putoaa ~0 eikä estä mitään; jos kaikki muut ovat
@@ -38,8 +44,10 @@
 // kanava on elävä. Vuoto ei koskaan ole syklin raja eikä päivitä viitteitä.
 //
 // Vikaantunut kanava: anturin mV alueen ulkopuolella (rivi 7) tai letku irti
-// (kanava ilmanpaineessa: suodatettu taso yli -kVentKpa ja yli kVentKpa
-// kummankin muun yläpuolella) -> kanava on heti kuollut (ei vertailukanava,
+// (kanava ilmanpaineessa: kalibroitu näyte yli -kVentKpa ja yli kVentKpa
+// kummankin muun yläpuolella, myös niiden kahden viimeisimmän oman
+// pulssivälin suurimman näytteen yläpuolella - paluuaallon huippu käy
+// ilmanpaineessa jokaisessa sylinterissä) -> kanava on heti kuollut (ei vertailukanava,
 // ei omia pulsseja, ei todistaja) ja asettuu palattuaan kRing näytettä kuten
 // käynnistyksessä; D1-ketju katkeaa, joten vian ylittävää sykliä ei kirjata.
 // Takaisin kytketyn letkun tasoaskel (koko alipaine, 25-55 kPa) ei siten ole
@@ -346,12 +354,20 @@ class Dsp {
   // sisällä (moottorin käynnistyksen askel ja kohina eivät toistu tasaisina).
   static constexpr float kEnvStableFrac = 0.7f;
 
-  // Pulssin omistajuus (ks. isOwn). Oma pulssi: sen pudotus on vähintään
-  // tämän osuuden verran suurempi kuin minkään muun kanavan samanaikainen
-  // pudotus. Vuotopulssilla ero on negatiivinen (omistajan kanava putoaa
-  // 1/xtalk-kertaisesti), alipaineaskeleella ~0 (kaikki putoavat yhtä paljon),
-  // omalla pulssilla (1 - xtalk) >= 0,5 xtalk 0,5:een asti.
+  // Pulssin omistajuus (ks. isOwn). Oma pulssi: jokaisen muun kanavan
+  // samanaikainen pudotus tai nousu on vähintään tämän osuuden verran omaa
+  // pienempi. Vuotopulssilla molemmat ovat suurempia (omistajan kanava putoaa
+  // ja nousee 1/xtalk-kertaisesti), alipaineaskeleella yhtä suuria (kaikki
+  // putoavat yhtä paljon), omalla pulssilla (1 - xtalk) >= 0,5 xtalk 0,5:een
+  // asti.
   static constexpr float kOwnMargin = 0.25f;
+  // Vuodon omistajan nousu: muu kanava, joka nousee vähintään tämän kertaa
+  // omaa enemmän ja on myös pudonnut, omistaa pulssin nousun (1 / xtalk >= 2
+  // suunnittelurajaan xtalk 0,5 asti). Paluuaallon kanssa kanavan oman aallon
+  // lasku ja seuraavan sylinterin imun vuoto muodostavat kuopan, jonka
+  // pudotus on oma mutta nousu on vuotoa seuraavan sylinterin noususta
+  // aaltoonsa (isOwn).
+  static constexpr float kLeakRise = 2.0f;
   // "Samanaikainen" pudotus = minimi pulssin keskikohdan +- tämän monen
   // näytteen sisällä. Suodatetun pulssin pohja on leveä (joutokäynnillä 3 ms:n
   // viive-ero letkuissa muuttaa sitä ~2 %), mutta 6000 rpm:llä naapurisylinterin
@@ -421,7 +437,13 @@ class Dsp {
   // >= 0,087 (heikon sylinterin 2T kiihdytyksessä, 5T xtalk 0,5:llä).
   static constexpr float kSlotTolSingle = 0.08f;
   // Letku irti: kanava on ilmanpaineessa (yli -kVentKpa) ja yli kVentKpa
-  // kummankin muun kanavan yläpuolella. Synkronointivirhe ei tee tätä:
+  // kummankin muun kanavan yläpuolella sekä nyt että niiden kahden
+  // viimeisimmän oman pulssivälin huipusta (top_now, top_prev): positiivinen
+  // paluuaalto (H1) nostaa jokaisen sylinterin vuorollaan ilmanpaineeseen
+  // (base -30, peak 40: huippu leikkautuu 0 kPa:han), eikä se ole irrotettu
+  // letku. Hinta: jos muiden paluuaalto käy kVentKpa:n päässä
+  // ilmanpaineesta, irrotettua letkua ei tunnisteta tasostaan (FaultHose
+  // tulee silti statuksen tasosta, rivi 6). Synkronointivirhe ei tee tätä:
   // joutokäynnillä kanava on -40...-55 kPa, ja kaasu auki (lähellä
   // ilmanpainetta) sylinterien ero on pieni; mitattu ero muihin <= 8 kPa
   // ilman synkronointivirhettä, 15,6 kPa 10 kPa:n virheellä (-45 kPa:ssa).
@@ -504,11 +526,15 @@ class Dsp {
       // Letku irti (ilmanpaineessa, muut imevät): kanava on kuollut kuten
       // anturivian aikana ja asettuu takaisin kytkettäessä kRing näytettä.
       // Takaisinkytkennän tasoaskel (koko alipaine) ei siten ole oma pulssi,
-      // todistaja eikä vertailukanavan pudotus muille.
+      // todistaja eikä vertailukanavan pudotus muille. Kalibroitu näyte eikä
+      // suodatettu: letkun irrotus tunnistetaan heti, ennen kuin suodatettu
+      // nousu ehtii merkkitasolle ja näyttää kuopan nousulta (isOwn ei enää
+      // hylkää pelkän pudotuksen takia; alipaineen askel + letku irti 30 ms
+      // myöhemmin kirjasi muuten vuotosyklin irrotetulle kanavalle).
       Chan& c = ch_[i];
-      const float a = ch_[(i + 1) % kChannels].y;
-      const float b = ch_[(i + 2) % kChannels].y;
-      if (c.primed && c.y > -kVentKpa && c.y - (a > b ? a : b) > kVentKpa) {
+      const float a = ch_[(i + 1) % kChannels].x;
+      const float b = ch_[(i + 2) % kChannels].x;
+      if (c.primed && c.x > -kVentKpa && c.x - (a > b ? a : b) > kVentKpa && c.x - othersHigh(i) > kVentKpa) {
         c.settle = static_cast<uint32_t>(kRing);
         c.ready = false;
       }
@@ -642,6 +668,10 @@ class Dsp {
     int per_count = 0;
     float sd_rpm = 0.0f;
 
+    // Suurin kalibroitu näyte viimeisimmästä omasta pulssista (top_now) ja
+    // sitä edeltävältä omien pulssien väliltä (top_prev): letku irti -testi.
+    float top_now = 0.0f, top_prev = 0.0f;
+
     float level = 0.0f;
     uint32_t fault_run = 0;
     uint32_t since_sat = 0;
@@ -721,6 +751,7 @@ class Dsp {
     c.cyc_head = c.cyc_count = 0;
     c.per_head = c.per_count = 0;
     c.sd_rpm = 0.0f;
+    c.top_now = c.top_prev = 0.0f;
     c.level = 0.0f;
     c.fault_run = 0;
     c.since_sat = kSatWindowSamples;  // ei saturaatiota ennen ensimmäistä havaintoa
@@ -805,6 +836,7 @@ class Dsp {
       c.settle = settle_n_;
       c.lp.prime(x);
       c.level = x;
+      c.top_now = c.top_prev = x;
       c.x = c.x_prev = x;
       c.y = c.y_prev = x;
       for (int k = 0; k < kRing; ++k) c.ring[k] = c.xring[k] = x;
@@ -837,6 +869,7 @@ class Dsp {
     }
 
     c.x = x;
+    if (x > c.top_now) c.top_now = x;
     c.y = c.lp.process(x);
     c.ring[n_ % kRing] = c.y;
     c.xring[n_ % kRing] = x;
@@ -997,14 +1030,17 @@ class Dsp {
     return static_cast<int>(up ? std::ceil(a) : a);
   }
 
-  // Kanavan k pudotus pulssin ikkunassa (iät nyt-hetkestä, m = keskikohta):
-  // suurin arvo välillä [hf - leveys, keskikohta] miinus pienin keskikohdan
-  // +- kOwnHalfWindow:ssa. Ikkuna päättyy keskikohtaan, jottei toisen kanavan
-  // nousu (anturi palaa, alipaine laskee) näy pudotuksena. (Kuoppa =
-  // min(lasku, nousu hr:ään asti) mitattiin myös: xtalk 0,5:llä oman pulssin
-  // nousu on vain 0,3 x syvyys merkkitasoon asti, ja rampissa menetettiin
-  // sykli lisää: 4,03 vs 3,04 jaksoa.)
-  float fallOf(const Chan& k, float m, float width) const {
+  // Kanavan k kuoppa pulssin ikkunassa (iät nyt-hetkestä, m = keskikohta).
+  // Pudotus (paluuarvo): suurin arvo välillä [hf - leveys, keskikohta] miinus
+  // pienin keskikohdan +- kOwnHalfWindow:ssa. Pudotusikkuna päättyy
+  // keskikohtaan, jottei toisen kanavan nousu (anturi palaa, alipaine laskee)
+  // näy pudotuksena. Nousu (rise): suurin arvo keskikohdasta nykyhetkeen
+  // miinus sama pienin. Nousu on lyhyt (merkkitasoon asti ~0,3 x syvyys), joten
+  // sitä ei käytetä yksinään: isOwn hylkää vain kanavan, jonka pudotus JA
+  // nousu ovat omaa suuremmat (kuoppa), tai joka nousee vuodon omistajan
+  // tavoin. (Kuoppa = min(lasku, nousu hr:ään asti) yhtenä lukuna mitattiin
+  // haarassa aiemmin: rampissa menetettiin sykli lisää, 4,03 vs 3,04 jaksoa.)
+  float fallOf(const Chan& k, float m, float width, float& rise) const {
     float hi = -1.0e30f, lo = 1.0e30f;
     const int a1 = ringAge(m + 1.5f * width, false);
     for (int a = ringAge(m, true); a <= a1; ++a) {
@@ -1016,7 +1052,27 @@ class Dsp {
       const float y = k.ring[(n_ - static_cast<uint32_t>(a)) % kRing];
       if (y < lo) lo = y;
     }
+    float up = -1.0e30f;
+    const int c1 = ringAge(m, false);
+    for (int a = 0; a <= c1; ++a) {
+      const float y = k.ring[(n_ - static_cast<uint32_t>(a)) % kRing];
+      if (y > up) up = y;
+    }
+    rise = up > lo ? up - lo : 0.0f;
     return hi > lo ? hi - lo : 0.0f;
+  }
+
+  // Muiden kanavien suurin kalibroitu näyte kahdelta viimeisimmältä omien
+  // pulssien väliltä (letku irti -testi, ks. kVentKpa). O(1).
+  float othersHigh(int i) const {
+    float hi = -1.0e30f;
+    for (int j = 0; j < kChannels; ++j) {
+      if (j == i) continue;
+      const Chan& o = ch_[j];
+      if (o.top_now > hi) hi = o.top_now;
+      if (o.top_prev > hi) hi = o.top_prev;
+    }
+    return hi;
   }
 
   // Kanava j on kanavan i elävä todistaja, kun se on asettunut (anturi
@@ -1061,8 +1117,22 @@ class Dsp {
   // kanava putoaa samaan aikaan 1/xtalk-kertaisesti; oman pulssin keskellä
   // muut kanavat näkevät vain vuodon (xtalk x). Suhde ei riipu sylinterien
   // pulssien keskinäisestä koosta. Alipaineen askel pudottaa kaikkia yhtä
-  // paljon, joten sekään ei ole oma pulssi. Pudotus (fallOf) mitataan samasta
-  // ikkunasta kaikilta kanavilta (sama suodin = sama viive). Vertailu tehdään
+  // paljon, joten sekään ei ole oma pulssi. Pudotus ja nousu (fallOf)
+  // mitataan samasta ikkunasta kaikilta kanavilta (sama suodin = sama viive).
+  // Muu kanava estää, kun
+  //  - sen pudotus JA nousu ovat yli (1 - kOwnMargin) x omat (vuodon
+  //    omistaja, yhteinen askel tai kuoppa). Pelkkä pudotus ei estä:
+  //    edeltävän sylinterin paluuaalto (H1) laskee juuri oman imun alussa
+  //    (900 rpm, base -30, peak 40: pudotus 1,4 x oma, nousu 0,3 x), ja
+  //    vanha pelkkä pudotusvertailu hylkäsi kaikki omat pulssit;
+  //  - se on myös pudonnut (>= kLeakRise x kMarkFrac = 0,6 x oma nousu) ja
+  //    nousee >= kLeakRise x omaa enemmän:
+  //    pulssin nousu on vuotoa. Paluuaallon kanssa oman aallon lasku ja
+  //    seuraavan sylinterin imun vuoto tekevät kuopan, jonka pudotus on oma
+  //    (pudotusehto ei estä), mutta nousu tulee seuraavan sylinterin
+  //    noususta aaltoonsa (600 rpm, xtalk 0,3, peak 40, base -55: nousu 3,6 x
+  //    oma). Pudotusehto pitää pelkän nousun (letku irtoaa, anturi palaa)
+  //    poissa. Vertailu tehdään
   // aina muihin kanaviin - myös lukitsemattomiin: fysikaalinen tieto on
   // olemassa käynnistyksestä lähtien. Tasainen kanava antaa ~0, joten se ei
   // estä mitään; jos kaikki muut ovat tasaisia, jokainen pulssi on ehdokas
@@ -1078,15 +1148,18 @@ class Dsp {
   // oltava vähintään kOwnFloor sen edellisestä omasta syvyydestä.
   bool isOwn(int i, float m_age, float width) const {
     const Chan& c = ch_[i];
-    const float fi = fallOf(c, m_age, width);
+    float ri = 0.0f, rj = 0.0f;
+    const float fi = fallOf(c, m_age, width, ri);
     const bool first = c.own_n == 0 || age(c.own_int[0], c.own_frac[0]) >= static_cast<float>(n_ - c.live_from);
-    float fo = 0.0f;
+    if (!(fi > (first ? kOwnFloor * c.own_d1 : 0.0f))) return false;
+    const float keep = 1.0f - kOwnMargin;
     for (int j = 0; j < kChannels; ++j) {
       if (j == i || (!live(i, j) && live(i, kChannels - i - j))) continue;
-      const float f = fallOf(ch_[j], m_age, width);
-      if (f > fo) fo = f;
+      const float fj = fallOf(ch_[j], m_age, width, rj);
+      if (fj > keep * fi && rj > keep * ri) return false;
+      if (rj >= kLeakRise * ri && fj >= kLeakRise * kMarkFrac * ri) return false;
     }
-    return fi > (first ? kOwnFloor * c.own_d1 : 0.0f) && fi - fo >= kOwnMargin * fi;
+    return true;
   }
 
   // Pulssi mitattu: keskikohta, omistajuus ja oman pulssin sykli.
@@ -1301,6 +1374,8 @@ class Dsp {
     c.own_d2 = c.own_d1;
     c.own_d1 = depth;
     c.own_lo = c.run_lo;
+    c.top_prev = c.top_now;
+    c.top_now = c.x;
   }
 
   // Hyväksytty sykli päättyy omaan keskikohtaan m = mi + mf. Oma funktionsa,
