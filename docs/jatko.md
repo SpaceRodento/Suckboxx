@@ -219,7 +219,7 @@ DSP EngineSim-penkissä (16 siementä, ennen → nyt): rpm-pudotus 3000 → 850 
    SE-letkut puristetaan kiinni, joten `xtalk` voi olla ~0, jolloin eroa ei ole). Kolme
    kysymystä omistajalle (omistajuuspäätöksen myöhentäminen nyt vai nauhoituksen jälkeen,
    letku irti -tilan ehjät kanavat, 2000 rpm:n 1 %:n raja):
-   [S16](yoajo/paketit/S16-dsp-ristivuoto-paluuaalto.md). Luvut:
+   [S16](yoajo/paketit/tehdyt/S16-dsp-ristivuoto-paluuaalto.md). Luvut:
    [dsp-kartoitus.md](dsp-kartoitus.md) §8.
 7. **ESPAsyncWebServer:** `_onDisconnect`in kilpatilanne on auki myös kirjaston mainissa
    (26.10.2026). Aiempi kahden rivin ehdotus (`_lockmq` `_onDisconnect`issa) on R13:n mukaan

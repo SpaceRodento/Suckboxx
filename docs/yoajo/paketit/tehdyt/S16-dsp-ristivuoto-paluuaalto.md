@@ -1,8 +1,8 @@
 # S16 — DSP: ristivuoto ja paluuaalto yhdessä
 
 **Laji:** rakennus. **Laitekoodi:** kyllä (`firmware/src/core/dsp.h`).
-**Tila 29.11.2026:** tehty haarassa `wp/dsp-tasanne` (omistajuusmalli + paluuaaltokorjaus),
-ei vielä `dev/integraatio`ssa. Avoinna kolme kysymystä omistajalle ja yksi asia, jonka vain
+**Tila 29.11.2026:** tehty haarassa `wp/dsp-tasanne` (omistajuusmalli + paluuaaltokorjaus) ja
+yhdistetty `dev/integraatio`on; ASan/UBSan 15 kokonaisuutta OK. Avoinna kolme kysymystä omistajalle ja yksi asia, jonka vain
 moottorinauhoitus ratkaisee.
 
 ## Alkuperäinen havainto (S2:n raportti 31.10.2026)
@@ -14,7 +14,7 @@ lainkaan.
 
 ## Mitä ratkesi
 
-Kartoitus ja luvut: [dsp-kartoitus.md](../../dsp-kartoitus.md) §4 ja §8. M = master 7fdc0cb,
+Kartoitus ja luvut: [dsp-kartoitus.md](../../../dsp-kartoitus.md) §4 ja §8. M = master 7fdc0cb,
 C = omistajuushaara 3b1f5bd, N = tämä.
 
 - **Väärä rpm ja väärä tuomio poistuivat.** 384 solun ruudukossa (600–3000 rpm × `xtalk`

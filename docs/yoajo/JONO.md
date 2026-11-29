@@ -32,18 +32,17 @@ tänne. Malli on Zignalmeisterin ja PlantMeisterin `docs/yoajo/`:sta (31.10.2026
 |---|---|---|---|---|---|
 | 1 | S3 | [Golden-nauhoitukset käytösmatriisin riveille](paketit/S3-golden-matriisirivit.md) | rakennus | ei | WP-8, WP-9 |
 | 2 | S4 | [Mockin ja laitteen aikajanapariteetti automaattiseksi](paketit/S4-mock-aikajanapariteetti.md) | rakennus | ei | WP-8, WP-10 |
-| 3 | S16 | [DSP: ristivuoto ja paluuaalto yhdessä monistavat rpm:n](paketit/S16-dsp-ristivuoto-paluuaalto.md) | rakennus | kyllä | S2 |
-| 4 | S10 | [Mockin lomakejäsennys laitteen kaltaiseksi](paketit/S10-mock-lomakkeet.md) | rakennus | ei | S8 |
-| 5 | S5 | [EngineSim: mitatut ADC-piikit simulaattoriin](paketit/S5-sim-adc-piikit.md) | rakennus | kyllä | WP-9 |
-| 6 | S13 | [Käytösmatriisin UI-sarake vastaan koodi, ja rivi 11](paketit/S13-matriisi-ui-sarake.md) | katselmus | ei | S6 |
-| 7 | S7 | [Mutaatiotestauksen työkalu coreen](paketit/S7-mutaatiotyokalu.md) | rakennus | ei | – |
-| 8 | S15 | [Korjausehdotuksen luonnos ESPAsyncWebServerille (ei lähetetä)](paketit/S15-upstream-luonnos.md) | dokumentaatio | ei | R13 |
+| 3 | S10 | [Mockin lomakejäsennys laitteen kaltaiseksi](paketit/S10-mock-lomakkeet.md) | rakennus | ei | S8 |
+| 4 | S5 | [EngineSim: mitatut ADC-piikit simulaattoriin](paketit/S5-sim-adc-piikit.md) | rakennus | kyllä | WP-9 |
+| 5 | S13 | [Käytösmatriisin UI-sarake vastaan koodi, ja rivi 11](paketit/S13-matriisi-ui-sarake.md) | katselmus | ei | S6 |
+| 6 | S7 | [Mutaatiotestauksen työkalu coreen](paketit/S7-mutaatiotyokalu.md) | rakennus | ei | – |
+| 7 | S15 | [Korjausehdotuksen luonnos ESPAsyncWebServerille (ei lähetetä)](paketit/S15-upstream-luonnos.md) | dokumentaatio | ei | R13 |
 
-S16 ja S5 koskevat molemmat simulaattorin ja DSP:n käytöstä: jos molemmat ovat samana yönä
-avoimina, jälkimmäinen tarkistaa törmäyksen diffistä. S4 kirjaa S16:n tunnetun eron odotetuksi.
+S5 koskee simulaattoria ja DSP:n käytöstä: se ajetaan omistajuusmallin DSP:n päällä (S16,
+yhdistetty 29.11.2026), ja `tools/dsp_sweep`in lähtötaso ajetaan uudelleen sen jälkeen.
 
 Tehty päiväistunnossa 31.10.2026 (tiedostot [paketit/tehdyt/](paketit/tehdyt)): S1, S2, S6,
-S8, S9. Päiväistunnossa 29.11.2026: S11, S12, S14. Samana päivänä tehtiin päiväistunnon omat katselmukset ja paketit R13, WP-15 ja WP-16
+S8, S9. Päiväistunnossa 29.11.2026: S11, S12, S14, S16. Samana päivänä tehtiin päiväistunnon omat katselmukset ja paketit R13, WP-15 ja WP-16
 ([docs/paketit.md](../paketit.md)).
 
 ## Ehdotukset
