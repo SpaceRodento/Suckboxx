@@ -1,0 +1,22 @@
+# Synteettinen (EngineSim, ei oikeaa dataa): joutokäynti 900 rpm, SYL 1:n anturin ulostulo
+# jumissa alhaalla koko nauhoituksen ajan (fault1=2, SimFault::SensorLow, ~10 mV <
+# fault_lo_mv 150, D15). Muut kanavat synkassa. Luotu 29.11.2026 (S3):
+#   tools/replay/build/replay --sim rpm=900 err2=0.3 err3=-0.4 fault1=2 noise=4 \
+#     --seconds 3 --seed 17 --out firmware/test/data/recordings/sim_row7_sensor_low_syl1.csv
+# noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0.
+# Master SYL 3 (D16:n oletus) kiinnitetään, jotta vika on rivi 7 eikä rivi 12, vaikka
+# oletus muuttuisi.
+# Mitattu 29.11.2026: fault_sensor 1,040 s:sta loppuun.
+set.master=2
+
+never_states=synced,near,out_of_sync,fault_hose,fault_master   # §8: vikatila voittaa säätötilat; rivi 7 ei ole rivi 6 eikä (ei-master) rivi 12
+
+# Ikkunan alku: fault_hold_s 1 s (rivi 7, D15) + kaksi tickiä (test_row7: viimeistään
+# seuraava tick) = 1,10 s.
+from_s=1.1
+allowed_states=fault_sensor   # rivi 7
+final_state=fault_sensor
+fault_ch=0                # rivi 7: "Kanava N" = SYL 1
+headline=VIKA: SYL 1 – anturivika   # rivi 7 (status.h, test_row7_sensor_fault_after_hold_time)
+advice_prefix=Jännite                # rivi 7: jännite näytetään (test_row7)
+flags_never=uncal_zero,sat   # D11: nollaus voimassa; §4.7: jumiutunut anturi ei pulssi, joten ei saturaatiota
