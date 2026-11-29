@@ -698,6 +698,13 @@ Sim-avaimet: `engine_on` (0/1), `rpm`, `jitter`, `drift`, `base`, `err1`, `err2`
   lippujen `sat`, `uncal_zero` ja `drift` aikajanat ±0,25 s:n toleranssilla. Tunnetut erot
   (mockin oraakkelin syklirajat: DSP:n käynnistysviive, vian alkuhetken sykli, S16:n raja,
   eri PRNG) ovat työkalussa nimettyinä ja viitteineen; muu ero on poistumiskoodi 1.
+  Rajat (katselmus 29.11.2026): pitoaikojen ero havaitaan vasta, kun se ylittää toleranssin
+  (mitattu: `kSatHoldS` ±0,3 s, mockin letkun pitoaika +0,1 s, laitteen `kHoseHoldS` vasta
+  noin +0,46 s, koska mockin vian alkuhetken sykli siirtää mockin rivin 6 hetkeä 0,2 s).
+  Skenaariot ovat kynnyksistä selvästi oikealla puolella (rpm 3500 vs. `sync_rpm_max` 3000,
+  jitter 0,3 vs. `unstable_cv` 0,15), joten mockin ja laitteen *kynnysten* eroja (WP-10:n
+  ”epätasainen”/”lähellä”-tyyppinen ero) työkalu ei havaitse; raja-arvoskenaariot ovat
+  omistajan päätös.
 
 ---
 

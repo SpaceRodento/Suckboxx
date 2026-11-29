@@ -84,9 +84,13 @@ class Scenario:
         self.gain_valid = gain_valid
         self.cfg = list(cfg)          # [(avain, arvo)]: replay --set; mockin POST /api/config
         self.known = list(known)
-        # [(kenttä, arvo)], jotka laitteen aikajanassa on nähtävä: skenaario todella
-        # tuottaa rivinsä eikä täsmää tyhjänä (esim. molemmat no_signal). Päättäjä:
-        # käytösmatriisin rivi (ref); mikä tila riville kuuluu, on §8:n.
+        # [(kenttä, arvo, t_min)], jotka laitteen aikajanassa on nähtävä hetkellä
+        # t >= t_min: skenaario todella tuottaa rivinsä eikä täsmää tyhjänä (esim.
+        # molemmat no_signal). Vain laitteen omat tikit, ei series():n synteettistä
+        # t = 0 -pistettä. Päättäjä: käytösmatriisin rivi (ref); mikä tila riville kuuluu,
+        # on §8:n. t_min on toteuttajan valinta (katselmus 29.11.2026): tapahtuman hetki,
+        # tai käynnistyksen jälkeen (> 4,42 s = laitteen lukitus stable_hold_s:n jälkeen),
+        # kun tila näkyy myös käynnistyksessä (unstable).
         self.want = list(want)
 
 
@@ -105,8 +109,13 @@ def KNOWN_STARTUP(sat=False):
     k = [Known("tila", "mock", "unstable", 0.0, 0.6, ref,
                "laite tunnistaa ensimmäisen syklin mockia myöhemmin (mock: oraakkelin syklirajat)")]
     if sat:
-        k.append(Known("flags.sat", None, None, 1.3, 1.9, ref,
+        # Vain havaittu suunta (katselmus 29.11.2026): mock varoittaa ensin (1,40 s),
+        # laite myöhemmin (1,66–1,72 s). Pitoajan pariteetti tarkistetaan ilman
+        # käynnistysviivettä skenaariossa row10_saturation_mid.
+        k.append(Known("flags.sat", "mock", True, 1.3, 1.6, ref,
                        "saturaatiovaroitus = ensimmäinen pulssi + 1,2 s (kSatHoldS), joten sama viive"))
+        k.append(Known("flags.sat", "laite", False, 1.5, 1.8, ref,
+                       "laitteen saturaatiovaroitus alkaa käynnistysviiveen verran mockia myöhemmin"))
     return k
 
 
@@ -114,12 +123,15 @@ def KNOWN_STARTUP(sat=False):
 # alkaa, kelpaa (huippu-huippu > portti) ja vie keskiarvoa kohti nollaa, joten mock
 # näyttää ~1 s "Ei synkronissa" (out_of_sync), kunnes pulssi vanhenee
 # (pulse_timeout_s). Laitteen DSP ei saa syklirajaa tasaisesta signaalista ja pitää
-# vanhat keskiarvot (synced), kunnes pulssi vanhenee. Mitattu 29.11.2026.
+# vanhat keskiarvot (synced), kunnes pulssi vanhenee. Mitattu 29.11.2026: mock
+# out_of_sync 6,10–7,10 s, laite synced (ero) 6,40–6,92 s. Ikkunat mitattu + noin
+# 0,1 s (toteuttaja; katselmus 29.11.2026 kavensi: mock 1,3 → 1,2 s, laite 1,3 →
+# 1,05 s), jotta laitteen pulssin vanhenemisen myöhästyminen ei jää ikkunan sisään.
 def KNOWN_FAULT_CYCLE(t_fault, lost_tick=False):
     ref = "S4: mockin oraakkelisykli vian alkaessa"
-    k = [Known("tila", "mock", "out_of_sync", t_fault, t_fault + 1.3, ref,
+    k = [Known("tila", "mock", "out_of_sync", t_fault, t_fault + 1.2, ref,
                "mock: vian alkuhetken sykli hyväksytään; laite: vanha tuomio pysyy"),
-         Known("tila", "laite", "synced", t_fault, t_fault + 1.3, ref,
+         Known("tila", "laite", "synced", t_fault, t_fault + 1.05, ref,
                "laite pitää vanhan tuomion, kun mock näyttää out_of_sync")]
     if lost_tick:
         # Anturivika: laitteen pulssi vanhenee (viimeinen sykli ennen vikaa + 1 s) yhden
@@ -138,59 +150,79 @@ def KNOWN_FAULT_CYCLE(t_fault, lost_tick=False):
 # kukin on rivinsä rajasta selvästi oikealla puolella (§8, types.h-oletukset).
 SCENARIOS = [
     Scenario("idle_synced", "§8 rivit 2→3 (WP-10)", kv("rpm=850"), 8,
-             want=[("tila", "synced")]),
+             want=[("tila", "synced", 0.0)]),
     Scenario("near_syl2", "§8 rivi 4a (WP-10)", kv("rpm=850 err2=2"), 8,
-             want=[("tila", "near")]),
+             want=[("tila", "near", 0.0)]),
     Scenario("out_of_sync_syl2", "§8 rivi 4b (WP-10)", kv("rpm=850 err2=4"), 8,
-             want=[("tila", "out_of_sync")]),
+             want=[("tila", "out_of_sync", 0.0)]),
     # S2 (31.10.2026) ja S16 (29.11.2026): laite lukittuu nyt, kuten mock.
     Scenario("return_wave", "WP-10/S2 (base -30, peak 40)", kv("rpm=900 base=-30 peak=40"), 8,
-             known=KNOWN_STARTUP(sat=True), want=[("tila", "synced")]),
+             known=KNOWN_STARTUP(sat=True), want=[("tila", "synced", 0.0)]),
     Scenario("row1_shutdown_autozero", "§8 rivi 1", kv("rpm=850"), 12,
              events=[(6.0, kv("engine_on=0"))], zero_valid=0,
-             want=[("tila", "no_signal"), ("flags.uncal_zero", False)]),
+             want=[("tila", "no_signal", 6.0), ("flags.uncal_zero", False, 6.0)]),
     # Rivi 2: rpm:n hajonta > unstable_cv. drift-lippu seuraa satunnaista rpm:ää, joka
     # ei ole sama mockissa ja laitteessa (eri PRNG), joten sen hetket eivät ole vertailukelpoisia.
     Scenario("row2_unstable", "§8 rivi 2", kv("rpm=850 jitter=0.3"), 8,
              known=[Known("flags.drift", None, None, 0.0, 8.0, "S4: eri PRNG",
                           "jitter 0,3: drift-lippu seuraa satunnaista rpm-sarjaa")],
-             want=[("tila", "unstable")]),
+             want=[("tila", "unstable", 5.0)]),
     Scenario("row5_drift", "§8 rivi 5", kv("rpm=850"), 12, events=[(6.0, kv("drift=60"))],
-             want=[("flags.drift", True)]),
+             want=[("flags.drift", True, 6.0)]),
     Scenario("row6_hose_off_syl2", "§8 rivi 6", kv("rpm=850"), 12,
              events=[(6.0, kv("fault2=1")), (9.0, kv("fault2=0"))], known=KNOWN_FAULT_CYCLE(6.0),
-             want=[("tila", "fault_hose(1)")]),
+             want=[("tila", "fault_hose(1)", 6.0)]),
     # Sama nopealla tasolukemalla (level_tau_s 0,2; toteuttaja): oletuksella (0,5 s) taso
     # laskee alle hose_off_kpa:n vasta ~1,7 s vian jälkeen, jolloin taso eikä
     # kHoseHoldS (0,5 s) määrää rivin 6 hetken, ja pitoajan virhe näkyy vasta ≥ 0,8 s:lla.
-    # Tällä pitoaika on sitova: 0,6 s kaataa (mitattu 29.11.2026). Marginaali 0,5 s:lla
-    # on 0,21 / 0,25 s, koska mockin pulssi vanhenee vian alkuhetken syklin takia 0,23 s
-    # myöhemmin (KNOWN_FAULT_CYCLE).
+    # Tällä mockin pitoaika on sitova: mockin 0,6 s kaataa (mitattu 29.11.2026).
+    # Marginaali on epäsymmetrinen (katselmus 29.11.2026): laitteen fault_hose 7,44 s,
+    # mockin 7,65 s, koska mockin pulssi vanhenee vian alkuhetken syklin takia 0,23 s
+    # myöhemmin (KNOWN_FAULT_CYCLE). Tunnistusraja on siksi mockin pitoajalle noin
+    # +0,05 s mutta laitteen kHoseHoldS:lle noin +0,46 s (laitteen 0,7 s ei kaada).
+    # Avoin kysymys omistajalle (S4-raportti); poistuu, jos mock hylkää vian alkuhetken
+    # syklin (S4-raportin kysymys 1).
     Scenario("row6_hose_off_fast_level", "§8 rivi 6 (kHoseHoldS)", kv("rpm=850"), 10,
              events=[(6.0, kv("fault2=1"))], cfg=[("level_tau_s", "0.2")],
-             known=KNOWN_FAULT_CYCLE(6.0), want=[("tila", "fault_hose(1)")]),
+             known=KNOWN_FAULT_CYCLE(6.0), want=[("tila", "fault_hose(1)", 6.0)]),
     Scenario("row7_sensor_syl1", "§8 rivi 7", kv("rpm=850"), 10,
              events=[(6.0, kv("fault1=2"))], known=KNOWN_FAULT_CYCLE(6.0, lost_tick=True),
-             want=[("tila", "fault_sensor(0)")]),
-    Scenario("row9_rpm_high", "§8 rivi 9", kv("rpm=3500"), 8, want=[("tila", "rpm_too_high")]),
+             want=[("tila", "fault_sensor(0)", 6.0)]),
+    Scenario("row9_rpm_high", "§8 rivi 9", kv("rpm=3500"), 8, want=[("tila", "rpm_too_high", 0.0)]),
     Scenario("row10_saturation", "§8 rivi 10", kv("rpm=850 base=-25 peak=40"), 8,
-             known=KNOWN_STARTUP(sat=True), want=[("flags.sat", True)]),
+             known=KNOWN_STARTUP(sat=True), want=[("flags.sat", True, 0.0)]),
+    # Rivi 10 kesken käynnin (katselmus 29.11.2026): saturaatio alkaa 6 s:ssa ja loppuu
+    # 9,5 s:ssa, joten kSatHoldS:n ja DSP:n saturated-muistin pariteetti tarkistetaan
+    # ilman käynnistysviivettä eikä Known-merkintää tarvita. Mitattu: sat 7,28 / 7,25 s
+    # päälle, 10,50 / 10,50 s pois. Tapahtumien hetket ja arvot toteuttajan valinta.
+    Scenario("row10_saturation_mid", "§8 rivi 10 (kSatHoldS)", kv("rpm=850"), 12,
+             events=[(6.0, kv("base=-25 peak=40")), (9.5, kv("peak=0"))],
+             want=[("flags.sat", True, 6.0)]),
     Scenario("row12_master_hose", "§8 rivi 12 (master SYL 3, D16)", kv("rpm=850"), 10,
-             events=[(6.0, kv("fault3=1"))], want=[("tila", "fault_master(2)")]),
+             events=[(6.0, kv("fault3=1"))], want=[("tila", "fault_master(2)", 6.0)]),
     # jatko.md Avoimet 6 / S16: iso paluuaalto (≥ 2 × depth) + ristivuoto 0,15–0,35
     # joutokäynnin alipaineella: laitteen DSP ei lukitu (suunta "ei signaalia"), mock
-    # lukittuu oraakkelin syklirajoilla. Mitattu 29.11.2026: laite unstable koko ajon.
+    # lukittuu oraakkelin syklirajoilla. Mitattu 29.11.2026: laite unstable 0,42–5,51 s
+    # ja 6,29–8 s, no_signal 5,51–6,29 s; mock synced 4,25 s:sta; laitteen sat-lippu
+    # 1,66–5,51 s, mockin 1,40 s:sta loppuun. Ikkunat mitattu + marginaali (toteuttaja,
+    # kavennettu katselmuksessa 29.11.2026). Rajan olemassaolon valvoo want: jos laite
+    # alkaa lukittua, unstable ei näy 5 s:n jälkeen ja skenaario kaatuu (S16:n rajan
+    # katoaminen on omistajan tieto; merkintöjen poisto on erillinen päätös).
     Scenario("s16_xtalk_return_wave", "Avoimet 6 / S16", kv("rpm=850 base=-45 peak=45 xtalk=0.3"), 8,
              known=[
-                 Known("tila", "mock", "synced", 0.0, 8.0, "jatko.md Avoimet 6 (S16)",
+                 Known("flags.sat", "mock", True, 1.3, 1.6, "S2/S4: DSP:n käynnistys",
+                       "saturaatiovaroitus = ensimmäinen pulssi + 1,2 s (kSatHoldS), joten sama viive"),
+                 Known("tila", "mock", "synced", 4.0, 8.0, "jatko.md Avoimet 6 (S16)",
                        "laitteen DSP ei lukitu (paluuaalto + ristivuoto); mock lukittuu"),
-                 Known("tila", "laite", "unstable", 0.0, 8.0, "jatko.md Avoimet 6 (S16)",
+                 Known("tila", "laite", "unstable", 4.3, 8.0, "jatko.md Avoimet 6 (S16)",
                        "laite jää odottamaan, kun mock näyttää tuomion"),
-                 Known("tila", "laite", "no_signal", 0.0, 8.0, "jatko.md Avoimet 6 (S16)",
+                 Known("tila", "laite", "no_signal", 5.3, 6.5, "jatko.md Avoimet 6 (S16)",
                        "laitteen kaikki kanavat menettävät pulssin hetkeksi (suunta 'ei signaalia')"),
-                 Known("flags.sat", None, None, 0.0, 8.0, "jatko.md Avoimet 6 (S16)",
-                       "saturaatiovaroitus vaatii pulssin, jota laitteella ei ole")],
-             want=[("tila", "unstable")]),
+                 Known("flags.sat", "laite", False, 5.3, 8.0, "jatko.md Avoimet 6 (S16)",
+                       "saturaatiovaroitus vaatii pulssin, jota laitteella ei ole"),
+                 Known("flags.sat", "mock", True, 5.3, 8.0, "jatko.md Avoimet 6 (S16)",
+                       "mockin pulssi ja saturaatio jatkuvat, kun laitteen pulssi katoaa")],
+             want=[("tila", "unstable", 5.0)]),
 ]
 
 
@@ -342,10 +374,11 @@ def check(sc, tmp, replay, tol=TOL_S):
                     unexpected.append(txt)
                 bad = True
         lines.append((field, bad, segments(ds), segments(mser)))
-    for field, v in sc.want:
-        if not any(x == v for _, x in series(dev, field)):
-            unexpected.append("%s: laite ei näytä %s lainkaan (skenaario ei tuota riviään, %s)" % (
-                field, v, sc.ref))
+    for field, v, t_min in sc.want:
+        # Laitteen omat tikit (ei series():n synteettistä t = 0 -pistettä).
+        if not any(tk[0] >= t_min and field_value(field, tk) == v for tk in dev):
+            unexpected.append("%s: laite ei näytä %s hetkellä ≥ %.2f s (skenaario ei tuota riviään, %s)" % (
+                field, v, t_min, sc.ref))
     unused = [k for k in sc.known if id(k) not in used]
     return unexpected, expected, unused, lines
 
@@ -355,6 +388,12 @@ def fmt_segs(segs):
 
 
 def main(argv=None):
+    # Windowsin konsoli (cp1252) ei osaa merkkejä → ja ± (katselmus 29.11.2026).
+    for f in (sys.stdout, sys.stderr):
+        try:
+            f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description="Mockin ja laitteen aikajanapariteetti (S4)")
     ap.add_argument("names", nargs="*", help="skenaariot (oletus kaikki)")
     ap.add_argument("-v", "--verbose", action="store_true", help="kaikkien kenttien aikajanat")
