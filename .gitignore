@@ -6,3 +6,5 @@ data/raw/
 *.bin
 # tools/replay/build.sh (WP-8)
 tools/replay/build/
+# tools/dsp_sweep/build.sh (S16-kartoitus)
+tools/dsp_sweep/build/

@@ -779,3 +779,13 @@ $R --sim rpm=900 err2=2 noise=4 --seconds 8 --seed 2 --out x.csv   # EngineSimin
   PC:stä viimeisissä biteissä, joten odotukset ovat toleransseja eivätkä bittivertailuja.
   Pitkän pysähdyksen (flash) aikana laitteen käsittelytaski seisoo myös ja tikkaa kerran
   perään, toisto 52 ms:n välein. Offset tallentuu 4 ja gain 6 desimaalilla (< 1e-4 kPa).
+
+### 6.2 DSP:n kartoitus (S16)
+
+`tools/dsp_sweep` ajaa EngineSimin parametriruudukon koko `Processor`-ketjun läpi ja
+mittaa lukituksen, rpm-virheen ja väärän tuomion statuksen tilasta. Siinä ovat myös
+WP-2c- ja S2-penkit alikomentoina. `build.sh` kääntää valjaan mille tahansa
+`dsp.h`-versiolle (`DSP=` tai `DSP_REF=`), ja `diff` vertaa kahta ajoa solu solulta.
+Menetelmä, mittarien päättäjät ja lähtötaso (7fdc0cb vs. arkistohaaran 3b1f5bd):
+[dsp-kartoitus.md](dsp-kartoitus.md). DSP-muutos ajetaan `sweep` + `diff` vanhaa
+CSV:tä vastaan sekä `wp2c` ja `s2`.
