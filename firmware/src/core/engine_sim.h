@@ -23,8 +23,12 @@
 //    se ei siirrä keskiarvoa (vain kohinaa yksittäiseen sykliin).
 //  - Ristivuoto (D6 tasauskanavat), anturivirheet (R4), GN-anturin leikkautuminen
 //    (D4/H1), ADC-kohina ja vikatilat (rivit 6 ja 7).
+//  - ADC-piikit (S5): yksittäinen ±spike_mv-näyte ADC:n jälkeen, arvonta omasta
+//    PRNG-virrastaan, joten piikit eivät siirrä kohinan, jitterin tai minkään
+//    muun arvonnan virtaa: spike_mv = 0 tuottaa bitilleen samat näytteet kuin
+//    ennen S5:tä, ja piikeillä näyte eroaa vain piikkikohdissa.
 //
-// Laskenta per näyte: enintään 3 sinf + 12 xorshift-kierrosta + kolme
+// Laskenta per näyte: enintään 3 sinf + 15 xorshift-kierrosta + kolme
 // kompleksikertolaskua, sytytysvälin rajalla lisäksi yksi expf. Ei
 // muistinvarausta, ei historiasilmukoita (PC:llä ~50 ns/näyte).
 
@@ -52,6 +56,12 @@ struct SimParams {
   float xtalk = 0.0f;              // muiden sylinterien pulssien vuoto 0..1 (tasauskanavat, D6)
   float peak_kpa = 0.0f;           // positiivinen paluuaalto (rivi 10 / H1)
   float noise_mv = 2.0f;           // ADC-kohinan keskihajonta
+  // ADC:n yksittäiset piikit (S5): ±spike_mv yhdessä näytteessä, keskimäärin
+  // spike_rate_hz kertaa sekunnissa kanavaa kohden, kanavat riippumattomia.
+  // Mitattu protolevyllä ilman pinnien 100 nF:ää: ±80–90 mV noin 1/s (jatko.md,
+  // penkkitesti 30.–31.10.2026). Oletus 0 = ei piikkejä = käytös ennen S5:tä.
+  float spike_mv = 0.0f;
+  float spike_rate_hz = 0.0f;
   float sensor_offset_kpa[kChannels] = {0.0f, 0.0f, 0.0f};  // anturivirhe (R4)
   float sensor_gain_err[kChannels] = {0.0f, 0.0f, 0.0f};    // suhteellinen, 0.02 = +2 %
   SimFault fault[kChannels] = {SimFault::None, SimFault::None, SimFault::None};
@@ -125,9 +135,10 @@ class EngineSim {
 
   const SimParams& params() const { return p_; }
 
-  // Vaihe, aika, seq ja PRNG alkuun (PRNG p.seed:stä).
+  // Vaihe, aika, seq ja PRNG:t alkuun (molemmat p.seed:stä).
   void reset() {
     rng_ = seedState(p_.seed);
+    spike_rng_ = seedState(p_.seed ^ kSpikeSeedSalt);
     seq_ = 0;
     phase_ = 0.0f;
     seg_ = 0;
@@ -187,6 +198,13 @@ class EngineSim {
           break;
         }
       }
+      // ADC-piikki (S5) kaikissa tiloissa: häiriö syntyy ADC-pinnissä, ei
+      // anturissa. Arvonta joka näytteellä parametreista riippumatta, jolloin
+      // piikkien ajankohdat riippuvat vain siemenestä ja taajuudesta (suurempi
+      // taajuus lisää piikkejä, ei siirrä vanhoja). Nolla-amplitudilla mv:hen ei
+      // kosketa lainkaan (bitilleen sama kuin ennen S5:tä).
+      const float spike = drawSpike();
+      if (spike != 0.0f) mv = clampf(mv + spike, 0.0f, kAdcMaxMv);
       f.mv[c] = static_cast<uint16_t>(mv + 0.5f);
     }
 
@@ -233,6 +251,13 @@ class EngineSim {
   static constexpr float kResDecayMaxS = 1.0f;
   static constexpr float kResMagMin = 1e-6f;
   static constexpr float kNoiseMvMax = 1000.0f;
+  // Piikin amplitudin yläraja kuten kohinalla; taajuuden yläraja = näytetaajuus
+  // (todennäköisyys 1 per näyte). Mekanismin rajoja, ei mitattuja (toteuttaja, S5).
+  static constexpr float kSpikeMvMax = 1000.0f;
+  static constexpr float kSpikeRateMax = static_cast<float>(kSampleRateHz);
+  // Piikkivirran siemen = seed XOR tämä, sekoitettuna kuten pääsiemen
+  // (fmix32 on bijektio, joten virrat eroavat aina). Vapaasti valittu vakio.
+  static constexpr uint32_t kSpikeSeedSalt = 0x5D1CE5A5u;
   static constexpr float kResFlush = 1e-6f;   // denormaalien välttämiseksi
   // Turvaverkko: rajatuilla parametreilla tila jää alle amp/(1 - |ρ|) ≈ 5e4 kPa,
   // vaikka heräte tulisi joka näytteellä. Tätä suurempi, inf tai NaN nollataan,
@@ -265,17 +290,30 @@ class EngineSim {
     return h != 0 ? h : 0x6D2B79F5u;  // xorshift ei saa olla nollatilassa
   }
 
-  uint32_t nextU32() {
-    uint32_t x = rng_;
+  static uint32_t xorshift(uint32_t& state) {
+    uint32_t x = state;
     x ^= x << 13;
     x ^= x >> 17;
     x ^= x << 5;
-    rng_ = x;
+    state = x;
     return x;
   }
+  uint32_t nextU32() { return xorshift(rng_); }
 
   // [0, 1), 24 bittiä = floatin mantissa.
-  float uniform() { return static_cast<float>(nextU32() >> 8) * (1.0f / 16777216.0f); }
+  static float toUniform(uint32_t x) { return static_cast<float>(x >> 8) * (1.0f / 16777216.0f); }
+  float uniform() { return toUniform(nextU32()); }
+
+  // Piikki tälle näytteelle ja kanavalle omasta virrastaan: yksi tasajakauma u,
+  // piikki kun u < p (p = taajuus / fs), etumerkki u:n puolikkaasta (u/p on
+  // ehdolla tasajakautunut, joten + ja − ovat yhtä todennäköisiä). Amplitudi on
+  // aina tasan spike_mv: mitattu vaihteluväli 80–90 mV ajetaan erillisinä
+  // arvoina, jolloin suurempi arvo on pahin tapaus eikä keskiarvo (toteuttaja, S5).
+  float drawSpike() {
+    const float u = toUniform(xorshift(spike_rng_));
+    if (!(u < spike_p_)) return 0.0f;
+    return u < 0.5f * spike_p_ ? spike_mv_ : -spike_mv_;
+  }
 
   // Normaalijakauma Irwin-Hallina (4 tasajakaumaa, var 1/3 -> skaalaus √3): halpa
   // ilman logf/cosf:ää ja rajattu ±3.46σ:aan, joten kohina ei koskaan yksinään
@@ -380,6 +418,8 @@ class EngineSim {
     shape_mean_ = 0.5f * (peak_ * wb_ - depth_ * w_);
     xtalk_ = clampf(p_.xtalk, 0.0f, 1.0f);
     noise_mv_ = clampf(p_.noise_mv, 0.0f, kNoiseMvMax);
+    spike_mv_ = clampf(p_.spike_mv, 0.0f, kSpikeMvMax);
+    spike_p_ = clampf(p_.spike_rate_hz, 0.0f, kSpikeRateMax) * kSamplePeriodS;
 
     const float j = clampf(p_.rpm_jitter, 0.0f, kJitterMax);
     // Välin suhteellinen varianssi 3·j² lognormaalina: σ² = ln(1 + 3j²).
@@ -430,6 +470,7 @@ class EngineSim {
 
   // Tila
   uint32_t rng_ = 1;
+  uint32_t spike_rng_ = 1;   // ADC-piikit (S5), erillään rng_:stä
   uint32_t seq_ = 0;
   float phase_ = 0.0f;       // 0..1 syklistä, 0 = SYL 1:n imun alku
   int seg_ = 0;              // kuluva 240°:n väli = sylinteri, jonka imu alkoi viimeksi
@@ -444,6 +485,7 @@ class EngineSim {
   float w_ = 0.25f, wb_ = 0.125f, inv_w_ = 4.0f, inv_wb_ = 8.0f;
   float depth_ = 0.0f, peak_ = 0.0f, shape_mean_ = 0.0f;
   float xtalk_ = 0.0f, noise_mv_ = 0.0f;
+  float spike_mv_ = 0.0f, spike_p_ = 0.0f;   // piikin amplitudi, todennäköisyys per näyte
   float seg_sigma_ = 0.0f, seg_half_var_ = 0.0f;
   float rot_re_[kChannels] = {0.0f, 0.0f, 0.0f};
   float rot_im_[kChannels] = {0.0f, 0.0f, 0.0f};

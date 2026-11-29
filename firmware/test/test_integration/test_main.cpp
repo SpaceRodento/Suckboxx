@@ -1606,6 +1606,224 @@ void test_wp9_hose_fault_stable_at_threshold() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// S5: mitatut ADC-piikit (jatko.md, penkkitesti 30.–31.10.2026: kohina
+// 3,5–4,1 mV RMS ja ±80–90 mV:n yksittäisiä piikkejä noin 1/s/kanava, protolevy
+// ilman pinnien 100 nF:ää). WP-9:n portit viritettiin ilman piikkejä; nämä
+// testit ajavat samat WP-9:n ja rivien 1, 3, 5 ja 6 väitteet piikkien kanssa.
+// Yksikään raja ei ole uusi: jokainen on olemassa olevan testin raja, ja sen
+// päättäjä on merkitty. Mittaustaulukko (16 siementä, 0 / 80 / 90 mV, myös
+// 3 ja 10 /s herkkyytenä) on S5:n PR-kuvauksessa.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+SimParams benchSpikes(SimParams s, float spike_mv) {
+  s.noise_mv = 4.0f;          // jatko.md: 3,8–4,1 mV RMS puhelin yhdistettynä
+  s.spike_mv = spike_mv;      // jatko.md: ±80–90 mV
+  s.spike_rate_hz = 1.0f;     // jatko.md: noin kerran sekunnissa kanavaa kohden
+  return s;
+}
+
+}  // namespace
+
+// Rivi 1 ja WP-9 e/d: piikit eivät näy pulsseina levossa, eivätkä ne estä tai
+// viivästä automaattista nollausta.
+void test_s5_bench_spikes_keep_rest_and_auto_zero() {
+  const Config def;
+  const float pt = def.dsp.pulse_timeout_s;
+  const float oh = def.status.off_hold_s;
+  const float limit = StatusParams().zero_settle_kpa;
+  const float amps[] = {80.0f, 90.0f};
+  for (float amp : amps) {
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+      // Kylmä käynnistys moottori seis: 60 s pelkkää NoSignalia, ei yhtään
+      // pulssia (rivi 1 / D10), nollaus off_hold_s:n jälkeen.
+      {
+        Bench b;
+        SimParams s = benchSpikes(SimParams(), amp);
+        s.seed = seed;
+        s.engine_on = false;
+        b.set(s);
+        const float t_zero = b.runUntil([&] { return b.p.calibration().zero_valid; }, 4.0f);
+        // test_wp9_settle_gate_ignores_adc_noise: rivi 1, off_hold_s ensimmäisestä tickistä.
+        TEST_ASSERT_FLOAT_WITHIN(0.1f, 3.05f, t_zero);
+        b.run(2.0f);
+        float worst = 0.0f;
+        float hist[kChannels][21];
+        int hn = 0;
+        const uint32_t n0 = b.n;
+        while (b.n - n0 < 60000u) {
+          if (!b.step()) continue;
+          // §8 rivi 1 / D10: moottori seis = "Ei alipainesignaalia" koko ajan.
+          TEST_ASSERT_EQUAL_INT_MESSAGE(S(SyncState::NoSignal), S(b.st().state),
+                                        "S5: piikki tulkittiin pulssiksi levossa");
+          for (int c = 0; c < kChannels; ++c) {
+            TEST_ASSERT_FALSE(b.p.channel(c).has_pulse);
+            hist[c][hn % 21] = b.p.channel(c).level_kpa;
+          }
+          if (++hn < 21) continue;
+          for (int c = 0; c < kChannels; ++c) {
+            float lo = hist[c][0], hi = hist[c][0];
+            for (int k = 1; k < 21; ++k) {
+              lo = hist[c][k] < lo ? hist[c][k] : lo;
+              hi = hist[c][k] > hi ? hist[c][k] : hi;
+            }
+            if (hi - lo > worst) worst = hi - lo;
+          }
+        }
+        // test_wp9_settle_gate_ignores_adc_noise: 4 mV -> <= 0,5 · zero_settle_kpa
+        // (toteuttajan varmuuskerroin WP-9:ssä, raja itse D15).
+        atMost(0.5f * limit, worst, "S5: piikit lähellä vakausrajaa");
+      }
+      // Sammutus käyvästä joutokäynnistä (test_wp9_auto_zero_after_shutdown_timeline).
+      {
+        Bench b;
+        SimParams s = benchSpikes(SimParams(), amp);
+        s.seed = seed;
+        b.set(s);
+        zeroThenStart(b, s);
+        b.run(6.0f);
+        b.set(shutdownWithDrift(b.params()));
+        float t_nosig = -1.0f;
+        float t_zero = -1.0f;
+        const uint32_t n0 = b.n;
+        while (b.n - n0 < 10000u && t_zero < 0.0f) {
+          if (!b.step()) continue;
+          const float t = static_cast<float>(b.n - n0) / 1000.0f;
+          if (t_nosig < 0.0f && b.st().state == SyncState::NoSignal) t_nosig = t;
+          if (b.st().request_auto_zero) t_zero = t;
+        }
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_nosig);
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_zero);
+        atLeast(oh - 1e-3f, t_zero - t_nosig, "S5 rivi 1: nollaus ennen off_hold_s:ää");
+        // WP-9:n mitattu lukitus (toteutuksen osuus <= 0,25 s, offset ±0,05 kPa).
+        atMost(pt + oh + 0.25f, t_zero, "S5 e: toteutuksen osuus yli 0,25 s");
+        const SimParams& sp = b.params();
+        for (int i = 0; i < kChannels; ++i) {
+          TEST_ASSERT_FLOAT_WITHIN(0.05f, -sp.sensor_offset_kpa[i], b.p.calibration().offset_kpa[i]);
+        }
+      }
+    }
+  }
+}
+
+// Rivi 3 (D1–D3) ja rivi 5: synkronoitu joutokäynti pysyy vihreänä, d pysyy
+// totuuden ±0,15 kPa:ssa jokaisella tickillä, eikä ajautumis- tai
+// saturaatiolippua tule. Rivi 6: letkuvika ei tule ehjille kanaville.
+void test_s5_bench_spikes_keep_idle_verdict() {
+  const float amps[] = {80.0f, 90.0f};
+  float worst_d = 0.0f;
+  for (float amp : amps) {
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+      Bench b;
+      SimParams s = benchSpikes(withErr(0.0f, 0.3f, -0.4f), amp);
+      s.seed = seed;
+      b.set(s);
+      settleSynced(b, s);
+      const Truth t = b.truth();
+      const uint32_t n0 = b.n;
+      while (b.n - n0 < 30000u) {
+        if (!b.step()) continue;
+        const StatusResult& r = b.st();
+        // test_row3_idle_synced: pysyy vihreänä, ei välky (rivi 3).
+        TEST_ASSERT_EQUAL_INT_MESSAGE(S(SyncState::Synced), S(r.state), "S5: vihreä välkkyi");
+        TEST_ASSERT_FALSE(r.flag_drift);        // rivi 5: ei ajautumista
+        TEST_ASSERT_FALSE(r.flag_saturation);   // rivi 10: huiput kaukana sat_mv:stä
+        for (int i = 0; i < kChannels; ++i) {
+          const float e = std::fabs(r.vac_delta_kpa[i] - t.d[i]);
+          if (e > worst_d) worst_d = e;
+          // test_row3_idle_synced assertVerdict(b, 0,15): d:n toleranssi (D1/D2).
+          atMost(0.15f, e, "S5: d poikkesi totuudesta");
+          TEST_ASSERT_EQUAL_INT(static_cast<int>(sbx::ChannelCond::Ok),
+                                static_cast<int>(r.ch_cond[i]));
+        }
+      }
+    }
+  }
+  char m[96];
+  std::snprintf(m, sizeof(m), "S5: suurin |d - totuus| piikeillä %.3f kPa (raja 0,15)",
+                static_cast<double>(worst_d));
+  TEST_MESSAGE(m);
+}
+
+// WP-9 a ja b piikkien kanssa: letkuvika rajalla ei välky (hystereesi kattaa
+// piikit, status.h hoseLimit), 20 rpm / 2 s 3000 rpm:llä ei liputa ja
+// 60 rpm / 2 s tunnistuu.
+void test_s5_bench_spikes_keep_hose_hysteresis_and_drift() {
+  const float amps[] = {80.0f, 90.0f};
+  float worst_flag = 0.0f;
+  for (float amp : amps) {
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+      {
+        Bench b;
+        Config c = baseConfig();
+        SimParams s = benchSpikes(withErr(0.0f, 0.0f, 0.0f), amp);
+        s.seed = seed;
+        b.set(s);
+        settleSynced(b, s);
+        s = b.params();
+        s.fault[1] = SimFault::HoseOff;
+        s.sensor_offset_kpa[1] = -c.status.hose_off_kpa;
+        b.set(s);
+        int changes = 0;
+        bool entered = false;
+        char prev[sbx::kHeadlineLen] = {0};
+        const uint32_t n0 = b.n;
+        while (b.n - n0 < 20000u) {
+          if (!b.step()) continue;
+          const StatusResult& r = b.st();
+          if (!entered && r.state == SyncState::FaultHose) entered = true;
+          if (entered) {
+            TEST_ASSERT_EQUAL_INT(S(SyncState::FaultHose), S(r.state));
+            if (prev[0] != '\0' && std::strcmp(prev, r.headline) != 0) ++changes;
+            std::snprintf(prev, sizeof(prev), "%s", r.headline);
+          }
+        }
+        TEST_ASSERT_TRUE(entered);
+        // test_wp9_hose_fault_stable_at_threshold: "ei pulssia" -> "ei alipainetta" kerran.
+        TEST_ASSERT_LESS_OR_EQUAL(1, changes);
+      }
+      {
+        Bench b;
+        SimParams s = benchSpikes(SimParams(), amp);
+        s.seed = seed;
+        s.rpm = 3000.0f;
+        s.base_kpa = -25.0f;
+        s.depth_kpa = 12.0f;
+        b.set(s);
+        b.run(5.0f);
+        s = b.params();
+        s.rpm_drift = 10.0f;
+        b.set(s);
+        int flagged = 0;
+        const uint32_t n0 = b.n;
+        while (b.n - n0 < 8000u) {
+          if (b.step() && b.st().flag_drift) ++flagged;
+        }
+        // test_wp9_drift_ignores_rpm_noise: oletussuodatuksella ei kertaakaan.
+        TEST_ASSERT_EQUAL_INT(0, flagged);
+      }
+      {
+        Bench b;
+        SimParams s = benchSpikes(SimParams(), amp);
+        s.seed = seed;
+        b.set(s);
+        b.run(5.0f);
+        s = b.params();
+        s.rpm_drift = 30.0f;
+        b.set(s);
+        const float t_flag = b.runUntil([&] { return b.st().flag_drift; }, 6.0f);
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t_flag);
+        if (t_flag > worst_flag) worst_flag = t_flag;
+      }
+    }
+  }
+  report("S5 b: 60 rpm / 2 s -> ajautumislippu piikeillä (pahin 8 ajosta)", worst_flag);
+  // test_wp9_drift_ignores_rpm_noise: mitattu lukitus <= 3,5 s (WP-9).
+  atMost(3.5f, worst_flag, "S5 b: 60 rpm / 2 s tunnistuu liian hitaasti");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_row1_engine_off_no_signal_and_auto_zero);
@@ -1639,5 +1857,8 @@ int main() {
   RUN_TEST(test_wp9_settle_gate_ignores_adc_noise);
   RUN_TEST(test_wp9_drift_ignores_rpm_noise);
   RUN_TEST(test_wp9_hose_fault_stable_at_threshold);
+  RUN_TEST(test_s5_bench_spikes_keep_rest_and_auto_zero);
+  RUN_TEST(test_s5_bench_spikes_keep_idle_verdict);
+  RUN_TEST(test_s5_bench_spikes_keep_hose_hysteresis_and_drift);
   return UNITY_END();
 }

@@ -69,6 +69,7 @@ SIM_KEYS: dict[str, tuple[float, float]] = {
     "err1": (-30.0, 30.0), "err2": (-30.0, 30.0), "err3": (-30.0, 30.0),
     "depth": (0.0, 60.0), "res": (0.0, 50.0), "xtalk": (0.0, 1.0), "peak": (0.0, 60.0),
     "noise": (0.0, 1000.0), "fault1": (0.0, 3.0), "fault2": (0.0, 3.0), "fault3": (0.0, 3.0),
+    "spike": (0.0, 1000.0), "spike_rate": (0.0, 1000.0),  # S5: ADC-piikit (ei sovitusta)
 }
 # Lomakkeen järjestys ja desimaalit.
 FORM_ORDER = [("engine_on", 0), ("rpm", 0), ("jitter", 4), ("base", 2), ("err1", 2),

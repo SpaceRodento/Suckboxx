@@ -101,6 +101,8 @@ struct SimParams {
   float xtalk = 0.0f;              // muiden sylinterien pulssien vuoto 0..1 (tasauskanavat, D6)
   float peak_kpa = 0.0f;           // positiivinen paluuaalto (rivi 10 / H1)
   float noise_mv = 2.0f;           // ADC-kohinan keskihajonta
+  float spike_mv = 0.0f;           // ADC-piikin amplitudi ± (S5), 0 = ei piikkejä
+  float spike_rate_hz = 0.0f;      // piikkejä / s / kanava (S5), kanavat riippumattomia
   float sensor_offset_kpa[kChannels] = {0, 0, 0};  // anturivirhe (R4)
   float sensor_gain_err[kChannels] = {0, 0, 0};    // suhteellinen, 0.02 = +2 %
   SimFault fault[kChannels] = {SimFault::None, SimFault::None, SimFault::None};
@@ -132,6 +134,15 @@ Vaatimukset: deterministinen (sama seed → samat näytteet), sylinterit 240° k
 `base + sync_err` (ennen anturivirheitä ja leikkautumista), ulostulo leikataan anturin
 alueelle (GN: 200…2700 mV) ja ADC:n alueelle (0…3300 mV). `SensorLow` = ~0 mV,
 `SensorHigh` = ~3300 mV, `HoseOff` = ilmanpaine (0 kPa) + kohina.
+
+ADC-piikit (S5, 29.11.2026): penkkitestin (jatko.md 30.–31.10.2026, protolevy ilman pinnien
+100 nF:ää) ±80–90 mV:n yksittäiset näytteet noin 1/s/kanava. Malli: joka näytteellä ja
+kanavalla yksi tasajakauma u omasta PRNG-virrastaan (siemen `seed` XOR vakio); piikki kun
+u < `spike_rate_hz` / 1000, etumerkki u:n puolikkaasta, amplitudi tasan `spike_mv` ADC-kohinan
+jälkeen ja rajattuna 0…3300 mV:iin, myös vikatiloissa. Oma virta tarkoittaa, että piikit
+pois (`spike_mv` = 0 tai `spike_rate_hz` = 0) antaa bitilleen samat näytteet kuin ennen S5:tä,
+ja piikeillä näyte eroaa vain piikkikohdissa. Ajankohdat riippuvat vain siemenestä ja
+taajuudesta (suurempi taajuus lisää piikkejä siirtämättä vanhoja). Oletus 0 = ei piikkejä.
 
 ### 4.2 `dsp.h` (WP-2)
 
@@ -633,7 +644,10 @@ yhdistää automaattisesti uudelleen ja on mockattavissa pelkällä Pythonin sta
 
 Sim-avaimet: `engine_on` (0/1), `rpm`, `jitter`, `drift`, `base`, `err1`, `err2`, `err3`,
 `depth`, `res`, `xtalk`, `peak`, `noise`, `fault1`, `fault2`, `fault3` (0 = ei, 1 = letku irti,
-2 = anturi alas, 3 = anturi ylös).
+2 = anturi alas, 3 = anturi ylös), `spike` (ADC-piikin amplitudi ± mV, 0…1000, oletus 0) ja
+`spike_rate` (piikkejä / s / kanava, 0…1000, oletus 0). Kaksi viimeistä lisättiin S5:ssä
+(29.11.2026) loppuun; vanhojen avainten järjestys ja merkitys ennallaan. Mitattu penkkitaso
+on `spike=90&spike_rate=1` (§4.1).
 
 ### Snapshot (SSE `snap`)
 
