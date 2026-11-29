@@ -6,6 +6,10 @@
 # gain_valid=0, joten uncal_zero-lipun poistuminen on automaattisen nollauksen todiste
 # (lippu = !zero_valid, status.h; replay-yhteenveto: "kalibrointi lopussa (automaattinen
 # nollaus): zero_valid=1"). Mitattu 29.11.2026: lippu pois tickistä 3,120 s alkaen.
+# Rajoitus (katselmus 29.11.2026): .expect-muodossa on yksi ikkuna, joten golden ei väitä,
+# että lippu on vielä päällä ennen off_hold_s:ää (liian aikainen nollaus). Ajoituksen
+# kattavat test_status test_row1_auto_zero_fires_once_after_off_hold ja test_integration
+# test_row1_engine_off_no_signal_and_auto_zero.
 
 never_states=unstable,rpm_too_high,synced,near,out_of_sync,fault_sensor,fault_hose,fault_master   # rivi 1 / D10: ei pulssia -> aina no_signal (test_row1_engine_off_no_signal_and_auto_zero)
 

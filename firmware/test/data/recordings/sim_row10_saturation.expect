@@ -9,6 +9,10 @@
 # 0,15–0,35). Rivi 10:n tuomiotila on jo sim_return_wave_h1:ssä; tämä nauhoitus kattaa
 # lipun ennen tuomiota (lippu on tilasta riippumaton, status.h).
 # Mitattu 29.11.2026: sat-lippu 1,560 s:sta loppuun, tila unstable (vakautta odotetaan).
+# Rajoitus (katselmus 29.11.2026): ikkuna alkaa pitoajan jälkeen, joten golden ei havaitse
+# kSatHoldS:n lyhenemistä (lippu välähtää liian aikaisin). Sen kattavat test_status
+# test_row10_saturation_needs_hold ja test_integration
+# test_row10_no_saturation_flash_on_start_and_stop.
 
 never_states=fault_sensor,fault_hose,fault_master   # rivi 7 / §8: leikkautuminen ei ole anturivika (2700 < fault_hi_mv 2950, D15); ehjät kanavat
 

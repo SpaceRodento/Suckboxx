@@ -6,6 +6,11 @@
 # noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0.
 # Master kiinnitetään, jotta rivi pysyy rivinä 12, vaikka D16:n oletus muuttuisi.
 # Mitattu 29.11.2026: fault_master 0,884 s:sta loppuun.
+# Rajaus (katselmus 29.11.2026): rivi 12 = master täyttää rivin 6 TAI 7 ehdon; tämä golden
+# kattaa vain rivin 6 haaran (HoseOff). Masterin anturivika (Cond::Sensor) on vain
+# yksikkö- ja integraatiotesteissä (test_status test_row12_master_sensor_fault,
+# test_channel_cond_follows_matrix_rows; test_integration
+# test_row12_master_fault_then_switch_master).
 set.master=2
 
 never_states=synced,near,out_of_sync,fault_sensor,fault_hose   # §8: vikatila voittaa säätötilat; rivi 12: master täyttää rivin 6 ehdon -> master-vika eikä rivi 6 (status.h master_bad, test_row12)

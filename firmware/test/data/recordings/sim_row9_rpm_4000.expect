@@ -1,11 +1,14 @@
 # Synteettinen (EngineSim, ei oikeaa dataa): 4000 rpm puolikaasulla (base -30 kPa, pulssin
 # syvyys 14 kPa; sama tapaus kuin test_row9_rpm_too_high_hides_verdict), kanavat synkassa.
 # Luotu 29.11.2026 (S3):
-#   tools/replay/build/replay --sim rpm=4000 base=-30 depth=14 noise=4 --seconds 2 \
+#   tools/replay/build/replay --sim rpm=4000 base=-30 depth=14 noise=4 --seconds 4 \
 #     --seed 19 --out firmware/test/data/recordings/sim_row9_rpm_4000.csv
 # noise=4 mV kuten sim_idle_synced. zero_valid=1, gain_valid=0. xtalk 0 ja ei paluuaaltoa:
 # ei Avoimet 6:n heikkoa aluetta (base -40…-50 + xtalk + iso paluuaalto).
-# Mitattu 29.11.2026: rpm_too_high 0,364 s:sta loppuun, rpm 4003,7 ± 7,7.
+# Mitattu 29.11.2026: rpm_too_high 0,364 s:sta loppuun, rpm 3969–4017 (keskiarvo 3994,5).
+# Kesto 4 s (katselmus 29.11.2026): varhaisin tuomio olisi noin 3,4 s, joten
+# never_states=synced on testattava vasta yli 3,4 s:n nauhoituksella. Mutantti rpm-raja
+# 4500 kaatuu nyt tilaan synced t=3,380 s, ei vain otsikkoon ja neuvoon.
 
 never_states=synced,near,out_of_sync,fault_sensor,fault_hose,fault_master   # rivi 9: synkronointiarvio piilotetaan, ei koskaan tuomiota (test_row9); §8: ehjät kanavat
 
