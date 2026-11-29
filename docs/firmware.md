@@ -692,6 +692,12 @@ Sim-avaimet: `engine_on` (0/1), `rpm`, `jitter`, `drift`, `base`, `err1`, `err2`
   tyypit), ja `python tools/mock_server.py --check-snapshot` ajaa mockin samoissa tilanteissa ja
   vertaa sen viestiä samoihin merkkijonoihin sekä `state`- ja `cond`-arvojoukkoja
   `status.h`:hon ja `snapshot.h`:hon.
+- Käytöksen pariteetti (S4): `python tools/check_mock_parity.py` ajaa samat skenaariot
+  (sim-avaimet ja `/api/sim`-tapahtumat ajassa) laitteen koodilla (`tools/replay --sim … --at`,
+  §6.1) ja mockilla ilman palvelinta, ja vertaa tilan (vikatiloissa `fault_ch`) sekä
+  lippujen `sat`, `uncal_zero` ja `drift` aikajanat ±0,25 s:n toleranssilla. Tunnetut erot
+  (mockin oraakkelin syklirajat: DSP:n käynnistysviive, vian alkuhetken sykli, S16:n raja,
+  eri PRNG) ovat työkalussa nimettyinä ja viitteineen; muu ero on poistumiskoodi 1.
 
 ---
 
@@ -725,7 +731,7 @@ Sim-avaimet: `engine_on` (0/1), `rpm`, `jitter`, `drift`, `base`, `err1`, `err2`
   | `native` | `tools/run_native_tests.sh` |
   | `pio-native` | `pio test -d firmware -e native` (PlatformIO 6.1.19) |
   | `esp32` (matriisi) | `pio run -d firmware -e <env>` jokaiselle ESP32-ympäristölle, RAM ja flash ajon yhteenvetoon; `check_core_gcc84.sh` kerran |
-  | `web` (Python 3.10 ja 3.14) | `embed_web.py --check`, `mock_server.py --check-config` ja `--check-snapshot`, `py_compile` kaikille `tools/**/*.py` |
+  | `web` (Python 3.10 ja 3.14) | `embed_web.py --check`, `mock_server.py --check-config` ja `--check-snapshot`, `tools/replay/build.sh` + `check_mock_parity.py` (S4), `py_compile` kaikille `tools/**/*.py` |
 
   Uudet `firmware/test/test_*/`-kansiot ja Python-työkalut tulevat mukaan ilman
   muutoksia; uusi ESP32-`[env:...]` lisätään `esp32`-jobin matriisiin. Runner on
@@ -787,6 +793,9 @@ $R --sim rpm=900 err2=2 noise=4 --seconds 8 --seed 2 --out x.csv   # EngineSimin
   (`--zero-valid 0`: kuin laite ilman nollausta) ja `gain_valid=0` (`--gain-valid 1`).
   EngineSimissä ei ole anturivirheitä `/api/sim`-avaimilla, joten nollaus antaisi offsetin 0.
   Sama komento ja kääntäjä tuottavat tavulleen saman tiedoston.
+  `--at S avain=arvo …` (S4) on POST `/api/sim` hetkellä S (näyte round(S · 1000)): parit
+  yhdistetään `sim.params()`:iin ja `configure(p, sensor, rpm_set)` kuten laitteella, ja
+  otsakkeeseen tulee `sim_at=S:avain=arvo&…`. Ilman `--at`:ia tiedosto on sama kuin ennen.
 - **Golden-vektorit:** `firmware/test/data/recordings/<nimi>.csv` + `<nimi>.expect`.
   `test_replay` ajaa jokaisen parin, ja pari ilman toista kaataa testin. Uusi nauhoitus:
   kopioi CSV (lyhyt pätkä riittää, aloita otsakkeesta), kirjoita `.expect` väitteineen ja

@@ -115,6 +115,13 @@ jobs:
         run: python3 tools/mock_server.py --check-config
       - name: mock_server.py --check-snapshot
         run: python3 tools/mock_server.py --check-snapshot
+      # Mockin ja laitteen tila-aikajanat samoista skenaarioista (S4): laite =
+      # tools/replay (sama Processor, ASan/UBSan), mock = Device ilman palvelinta.
+      # Molemmissa matriisin jäsenissä, koska mock on Python-koodia.
+      - name: check_mock_parity.py (replay + mock)
+        run: |
+          bash tools/replay/build.sh
+          python3 tools/check_mock_parity.py
       - name: py_compile tools/**/*.py
         run: find tools -name '*.py' -print0 | xargs -0 python3 -m py_compile
       # tools/test_*.py (esim. sim_fit, WP-12) tarvitsee numpyn ja scipyn.

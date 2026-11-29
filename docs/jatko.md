@@ -94,6 +94,7 @@ cd firmware && pio run -e esp32dev_adc -t upload          # protolevy, oikeat an
 python tools/embed_web.py --check                         # web/index.html == src/web/web_page.h
 python tools/mock_server.py --check-config
 python tools/mock_server.py --check-snapshot              # mockin snapshot == laitteen (WP-10)
+python tools/check_mock_parity.py                         # mockin tila-aikajanat == laitteen (S4; replay käännettynä)
 python tools/mock_server.py                               # UI simulaattoria vasten, localhost:8000
 python tools/cycle_profile.py --url http://192.168.4.1/api/raw.csv --open   # imusyklin profiili
 python tools/serial_record.py --seconds 60 --profile --open                  # USB: pitkä tallennus
