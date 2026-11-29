@@ -386,45 +386,90 @@ on 0/16 siementä. `peak` 0 ja 10 menevät läpi.
 
 ## 8. Paluuaaltokorjaus omistajuusmallissa (N), 29.11.2026
 
-**N** = haaran `wp/dsp-tasanne` `dsp.h` (omistajuusmalli + paluuaaltokorjaus, commitit
-6b33480 ja otsikon mittaukset), blob `74022f228604`. CSV:t:
-`tools/dsp_sweep/lahtotaso/2026-11-29_{sweep,wp2c,s2}_N.csv`. Juurisyyt ja korjaus:
-[firmware.md](firmware.md) §4.2 ("Paluuaalto omistajuusmallissa") ja `dsp.h`:n `isOwn` ja
-`kVentKpa`.
+**N** = haaran `wp/dsp-tasanne` `dsp.h` (omistajuusmalli + paluuaaltokorjaus). Lopullinen
+kartoitus on ajettu blobilla `84ef90f9b9c4` katselmuskorjausten jälkeen (myöhemmät
+muutokset ovat vain kommentteja). Katselmuskorjaukset eivät muuttaneet käytöstä:
+`kLeakFall` 0,6 on sama luku kuin aiempi `kLeakRise × kMarkFrac`, ja alkuperäisen
+ruudukon 288 solua ovat bitilleen samat kuin blobilla `74022f228604` (myös M ja C).
+Juurisyyt ja korjaus: [firmware.md](firmware.md) §4.2 ("Paluuaalto omistajuusmallissa") ja
+`dsp.h`:n `isOwn` ja `kVentKpa`.
 
-| | M | C | N |
-|---|---:|---:|---:|
-| väärä tuomio jossain siemenessä | **6** | 0 | **0** |
-| väärä rpm_too_high | 11 | 0 | 0 |
-| hiljaa väärä cv | 27 | 0 | 0 |
-| rpm väärä (> 5 %) jossain siemenessä | 28 | 0 | 0 |
-| lukitusosuus < 50 % | 24 | **113** | **9** |
+CSV:t (`tools/dsp_sweep/lahtotaso/2026-11-29_*`):
 
-`diff`: M vs N 54 solua, C vs N 120 solua.
+| ajo | tiedostot (X = M, C, N) |
+|---|---|
+| oletusruudukko, `base` −10 / −30 / −55 | `sweep_X.csv` |
+| sama ruudukko, `base` −45 (katselmus 29.11.2026) | `sweep-b45_X.csv` |
+| joutokäyntialue (katselmus) | `joutoalue_X.csv` |
+| WP-2c- ja S2-penkki | `wp2c_X.csv`, `s2_X.csv` |
+
+Joutokäyntialue: rpm 800 / 1000 / 1100 / 1300 × `xtalk` 0,15 / 0,2 / 0,25 / 0,35 × `peak`
+35 / 45 / 55 × `base` −40 / −45 / −50 × 8 siementä = 144 solua. Ruudukko on katselmoijan:
+`dsp_sweep sweep --rpm 800,1000,1100,1300 --xtalk 0.15,0.2,0.25,0.35 --peak 35,45,55
+--base -40,-45,-50`.
+
+| | M (384) | C (384) | N (384) | M (jouto 144) | C (jouto 144) | N (jouto 144) |
+|---|---:|---:|---:|---:|---:|---:|
+| väärä tuomio jossain siemenessä | **7** | 0 | **0** | 0 | 0 | 0 |
+| väärä rpm_too_high | 13 | 0 | 0 | 0 | 0 | 0 |
+| hiljaa väärä cv | 36 | 0 | 0 | 4 | 1 | 0 |
+| rpm väärä (> 5 %) jossain siemenessä | 37 | 0 | 0 | 8 | 4 | 0 |
+| lukitusosuus < 50 % | 31 | **166** | **15** | 6 | **67** | **27** |
+
+`diff` 384 solua: M vs N 74 solua, C vs N 173 solua.
 
 ### Ruudukko N
-dsp: `firmware/src/core/dsp.h (työpuu), blob 74022f228604`. Merkit kuten §4.
 
-| xtalk | peak | base -10 | base -30 | base -55 |
-|---:|---:|---|---|---|
-| 0.00 | 0 | `......` | `......` | `......` |
-| 0.00 | 20 | `......` | `......` | `......` |
-| 0.00 | 40 | `......` | `......` | `......` |
-| 0.00 | 60 | `......` | `......` | `.....-` |
-| 0.15 | 0 | `......` | `......` | `......` |
-| 0.15 | 20 | `......` | `......` | `......` |
-| 0.15 | 40 | `......` | `......` | `......` |
-| 0.15 | 60 | `......` | `......` | `......` |
-| 0.30 | 0 | `......` | `......` | `......` |
-| 0.30 | 20 | `......` | `......` | `......` |
-| 0.30 | 40 | `......` | `......` | `.-....` |
-| 0.30 | 60 | `......` | `......` | `.--...` |
-| 0.50 | 0 | `......` | `......` | `......` |
-| 0.50 | 20 | `......` | `......` | `......` |
-| 0.50 | 40 | `......` | `.-....` | `.-....` |
-| 0.50 | 60 | `......` | `......` | `.---..` |
+dsp: blob `84ef90f9b9c4`. Merkit kuten §4.
 
-Merkkijonon paikat vasemmalta: rpm 600 900 1200 1500 2000 3000.
+| xtalk | peak | base -10 | base -30 | base -45 | base -55 |
+|---:|---:|---|---|---|---|
+| 0.00 | 0 | `......` | `......` | `......` | `......` |
+| 0.00 | 20 | `......` | `......` | `......` | `......` |
+| 0.00 | 40 | `......` | `......` | `......` | `......` |
+| 0.00 | 60 | `......` | `......` | `......` | `.....-` |
+| 0.15 | 0 | `......` | `......` | `......` | `......` |
+| 0.15 | 20 | `......` | `......` | `......` | `......` |
+| 0.15 | 40 | `......` | `......` | `......` | `......` |
+| 0.15 | 60 | `......` | `......` | `.-....` | `......` |
+| 0.30 | 0 | `......` | `......` | `......` | `......` |
+| 0.30 | 20 | `......` | `......` | `......` | `......` |
+| 0.30 | 40 | `......` | `......` | `.-....` | `.-....` |
+| 0.30 | 60 | `......` | `......` | `.--...` | `.--...` |
+| 0.50 | 0 | `......` | `......` | `......` | `......` |
+| 0.50 | 20 | `......` | `......` | `......` | `......` |
+| 0.50 | 40 | `......` | `.-....` | `.-....` | `.-....` |
+| 0.50 | 60 | `......` | `......` | `.-....` | `.---..` |
+
+Merkkijonon paikat vasemmalta: rpm 600 900 1200 1500 2000 3000. M:n ja C:n `base` −45
+-sarakkeet poikkeavat niiden −55-sarakkeista (§4) enintään yhdellä solulla rivillä: M rivillä
+0,5 / 60, C riveillä 0 / 60, 0,3 / 40, 0,3 / 60 ja 0,5 / 60 (`sweep-b45_*.csv`).
+
+### Joutokäyntialue
+
+Merkit kuten §4. Paikat vasemmalta: rpm 800 1000 1100 1300.
+
+| xtalk | peak | M −40 | M −45 | M −50 | C −40 | C −45 | C −50 | N −40 | N −45 | N −50 |
+|---:|---:|---|---|---|---|---|---|---|---|---|
+| 0.15 | 35 | `....` | `....` | `....` | `-...` | `-...` | `-...` | `....` | `....` | `....` |
+| 0.15 | 45 | `....` | `....` | `....` | `--..` | `-...` | `-...` | `....` | `~...` | `~...` |
+| 0.15 | 55 | `....` | `....` | `....` | `---.` | `-...` | `-...` | `~~..` | `--..` | `.-..` |
+| 0.20 | 35 | `....` | `....` | `....` | `--x.` | `--x.` | `--x.` | `....` | `....` | `....` |
+| 0.20 | 45 | `....` | `....` | `....` | `--..` | `-...` | `....` | `....` | `.~..` | `.~..` |
+| 0.20 | 55 | `....` | `....` | `....` | `---.` | `-...` | `-...` | `.~..` | `~-..` | `--~.` |
+| 0.25 | 35 | `....` | `....` | `....` | `---~` | `---~` | `---~` | `....` | `....` | `....` |
+| 0.25 | 45 | `....` | `....` | `....` | `--..` | `-...` | `....` | `....` | `.-..` | `.-..` |
+| 0.25 | 55 | `....` | `....` | `....` | `---.` | `-...` | `-...` | `.-..` | `--..` | `--..` |
+| 0.35 | 35 | `..xx` | `..xx` | `..xx` | `----` | `----` | `----` | `....` | `....` | `....` |
+| 0.35 | 45 | `...x` | `....` | `....` | `--x-` | `-...` | `~...` | `.-.-` | `..--` | `..--` |
+| 0.35 | 55 | `...x` | `....` | `....` | `---~` | `-...` | `-...` | `.---` | `-.--` | `-.~-` |
+
+**Tulkinta.** Joutokäyntialueella M lukittuu lähes kaikkialla. Sen virheet ovat `xtalk`
+0,35:n väärä rpm (x) ilman väärää tuomiota. N ei anna väärää rpm:ää missään, mutta jää
+ilman lukitusta laajasti, kun `peak` ≥ 45 (paluuaalto yli 2 × imun syvyys 20 kPa) ja
+ristivuotoa on. Aiempi väite, että N:n heikot solut ovat vain `base` −55:ssä tai `xtalk`
+0,5:ssä, ei pidä. Heikkous ulottuu joutokäynnin alipaineeseen (`base` −40…−50) ja `xtalk`
+0,15–0,35:een. `xtalk` 0:lla (700–1800 rpm, `base` −35…−50) eroa ei katselmuksen mukaan ole.
 
 ### Hyväksyntäehto (tehtävänanto 29.11.2026) ja tila
 
@@ -432,13 +477,21 @@ Ehto: väärä tuomio 0 kaikissa soluissa, ja lukittuneiden siementen määrä (
 ≥ 99 % ja rpm-virhe ≤ 5 %) ei laske yhdessäkään solussa, jossa M tai C lukittui, enintään
 yhden siemenen toleranssilla (toleranssi: toteuttaja, ehdotus).
 
-- Väärä tuomio: **0** (täyttyy).
-- Lukitus: **5 solua 288:sta ei täytä ehtoa** (M / C / N lukittuneita siemeniä 8:sta):
+- Väärä tuomio: **0** kaikissa 528 solussa (täyttyy).
+- Lukitus: **ei täyty.** Oletusruudukossa (384) 9 solua ja joutokäyntialueella (144) 37
+  solua jää alle `max(M, C) − 1`:n. Joutokäyntialueen 37 solusta 15:ssä sekä M että C
+  lukittuvat vähintään 7/8 ja N enintään 1/8.
+
+Oletusruudukon 9 solua (M / C / N lukittuneita siemeniä 8:sta):
 
 | rpm | xtalk | peak | base | M | C | N | N:n lukitusosuus ka | syy (diagnoosi) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 900 | 0,15 | 60 | −45 | 8 | 0 | 0 | 0,00 | ei diagnosoitu (`base` −45 on uusi) |
+| 900 | 0,3 | 40 | −45 | 8 | 0 | 0 | 0,27 | ei diagnosoitu, todennäköisesti sama kuin −55 |
 | 900 | 0,3 | 40 | −55 | 8 | 0 | 0 | 0,28 | oma pulssi hylätään niukasti: edeltävän sylinterin aallon laskun jälkivärähtely + vuoto nostaa sen nousun 0,77 × omaksi (raja 0,75) |
+| 900 | 0,3 | 60 | −45 | 8 | 0 | 0 | 0,00 | ei diagnosoitu |
 | 900 | 0,3 | 60 | −55 | 8 | 8 | 0 | 0,00 | Schmitt ei laukea omaan imuun (A sisältää aallon, laukaisu 0,65 × A > imun syvyys); ainoat ehdokkaat ovat aallon laskuja, joten C lukittui ilmeisesti niihin (oikea rpm; merkkiä ei tarkistettu tiukasti) |
+| 1200 | 0,3 | 60 | −45 | 8 | 8 | 0 | 0,00 | ei diagnosoitu |
 | 1200 | 0,3 | 60 | −55 | 8 | 8 | 0 | 0,00 | valepulssi (oma aallon lasku + seuraavan vuoto) kelpaa omaksi: kaksi pulssia syklissä, haku ei löydä kolmea samankokoista |
 | 1500 | 0,5 | 60 | −55 | 0 | 8 | 0 | 0,00 | sama tyyppi, xtalk 0,5 |
 | 3000 | 0 | 60 | −55 | 8 | 3 | 0 | 0,01 | oma nousu merkkitasolla vain ~2 kPa (suodin tasoittaa 5 ms:n aallon); edeltävän kanavan nousu laukaisee `kLeakRise`-säännön |
@@ -447,12 +500,54 @@ Lisäksi N jää ilman lukitusta neljässä solussa, joissa M antoi väärän rp
 C lukittunut: 900 / 0,5 / 40 / −30, 900 / 0,5 / 40 / −55, 900 / 0,5 / 60 / −55 ja
 1200 / 0,5 / 60 / −55.
 
-Kaikki viisi ovat `base` −55 (aalto ei leikkaudu) ja `peak` 40–60 eli 2–3 × imun syvyys;
-neljässä viidestä ristivuoto on 0,3–0,5. Yhteinen syy: omistajuus päätetään merkkitasolla,
-kun oma pulssi on noussut vain ~0,3 × syvyys, joten nousuvertailu on herkkä aallon
-jälkivärähtelylle ja suotimen tasoitukselle. Ehdotus jatkoon (ei tehty): päätös myöhemmin,
-kun pulssi on noussut enemmän (viive +4–6 ms joutokäynnillä). Se muuttaa kirjausviivettä ja
-lukitusaikoja, joten se on oma muutoksensa.
+**Yhteinen syy.** Diagnoosi on tehty `base` −55:n soluista, ja katselmoijan mutanttikoe
+tukee sitä. Omistajuus päätetään merkkitasolla, kun oma pulssi on noussut vain noin
+0,3 × syvyyden, joten nousuvertailu on herkkä aallon jälkivärähtelylle ja suotimen
+tasoitukselle. Katselmoija nosti kuoppasäännön nousurajan 0,75:stä 0,9:ään (mutantti m13):
+pääkartoituksessa lukittui 5 solua enemmän, joutokäyntialueella 21 enemmän mutta 5
+vähemmän. Raja-arvo ei siis ratkaise ongelmaa, vaan päätöksen ajankohta. Ehdotus (ei
+tehty, kysymys omistajalle): omistajuus päätetään myöhemmin, kun pulssi on noussut
+enemmän (viive +4–6 ms joutokäynnillä). Se muuttaa kirjausviivettä ja lukitusaikoja, joten
+se on oma muutoksensa. Vakioita ei säädetty kartoituksen mukaan.
+
+### Letku irti + paluuaalto
+
+Katselmoijan kartoitus `--sim fault2=1` (letku 3 irti alusta asti; 900 / 1500 / 3000 rpm ×
+`xtalk` 0 / 0,3 × `peak` 0 / 20 / 40 × `base` −30 / −45): väärää tuomiota 0. N jää ilman
+lukitusta soluissa 900 / 0,3 / 40 / −30 (N 0/8, M 8/8, C 8/8), 1500 / 0,3 / 20 / −30 ja
+−45 (N 0/8, C 8/8 oikein, M 8/8 väärällä rpm:llä) sekä 900 / 0,3 / 40 / −45 (N 6/8).
+Katselmoijan mukaan syy on kuoppa- ja vuotosääntö, ei letku irti -testin `othersHigh`:
+vanha pelkkä pudotusvertailu lukittuu 6 solua enemmän, ja `othersHigh`in poisto ei muuta
+tulosta.
+
+`test_return_wave_with_hose_off_never_wrong` (tiukka tarkistus, 4 siementä):
+
+- 900 / −30 ja 1500 / −30: 0 väärää sykliä, ehjät kanavat ilman lukitusta.
+- 900 / 0,3 / 40 / −45: ehjä kanava lukittuu välillä irrotetun sylinterin vuotoon, 11
+  sykliä 4 siemenellä. Jakso on täysi T, joten syklin keskiarvo ja rpm ovat oikein
+  (kanavan keskiarvovirhe 0,038 kPa), mutta merkki on väärä.
+- C "lukittuu" 900 / −30:ssä, mutta tiukka tarkistus näyttää väärän merkin: 116 väärää
+  sykliä 4 siemenellä.
+
+### Testien kiinnitys (mutanttikoe, katselmus 29.11.2026)
+
+| mutantti | muutos | ennen korjausta | nyt |
+|---|---|---|---|
+| m05 | vuotosääntö pois (`isOwn`) | selviää | kuolee: `test_return_wave_with_crosstalk_locks_on_intake` (600 / 0,3 / 40 / −55: has_pulse putoaa; 2000 / 0,3 / 40 / −30: 141 väärää) |
+| m01 | `kLeakRise` 2,4 (pudotusraja silloin 0,72) | selviää | kuolee: 2000 / 0,3 / 60 / −55, 2 väärää |
+| – | `kLeakRise` 2,4, `kLeakFall` 0,6 ennallaan | – | **selviää** |
+| m12 | `top_now` ei nollaudu omalla pulssilla | selviää | kuolee: `test_hose_off_after_start_from_atmosphere` (irrotettu kanava kirjasi syklin) |
+| – | `top_now` ei seuraa maksimia lainkaan | – | **selviää** |
+| m16 | muiden kanavien taso suodatetusta y:stä | selviää | **selviää** (dokumentoitu: muiden x vain yhdenmukaisuuden vuoksi) |
+| m17 | `othersHigh`-marginaali 0,8 × `kVentKpa` | selviää | **selviää** (dokumentoitu toteuttajan valinnaksi) |
+
+Katselmoijan muita sääntöä löysentäviä mutantteja (m02, m06–m08) ei ajettu uudelleen.
+
+**2000 rpm:n solut tiukalla tarkistuksella.** Soluissa 2000 / 0,3 / 40 / −30 ja
+2000 / 0,3 / 60 / −55 N hylkää 40–48 % sykleistä (välit 360–660 ms), ja 8 kirjatun syklin
+kanava-rpm poikkeaa 8 toteutuneesta 0,7–1,35 %. Rivin 3 raja on 1 %. Kartoituksen mittari
+(rpm-arvio nimellistä vasten, raja 5 %) ei näe tätä. Testissä näistä soluista
+tarkistetaan vain väärät syklit ja has_pulse. Tämä on kysymys omistajalle.
 
 ### Penkit
 

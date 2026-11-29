@@ -195,18 +195,26 @@
 //  - Viive: sykli kirjataan, kun sen päättänyt pulssi on noussut takaisin
 //    merkkitasolle, ~15-20 ms imun keskikohdan jälkeen; uusi kierrosluku
 //    näkyy noin yhden uuden jakson päästä.
-//  - Positiivinen paluuaalto (EngineSim peak, 29.11.2026; tools/dsp_sweep,
-//    600-3000 rpm x xtalk 0/0,15/0,3/0,5 x peak 0/20/40/60 x base
-//    -10/-30/-55, 8 siementä, docs/dsp-kartoitus.md §8): väärä tuomio, väärä
-//    rpm_too_high ja yli 5 %:n rpm-virhe 0 solua 288:sta (7fdc0cb: 6 / 11 /
-//    28); lukitusosuus alle 50 % 9 solussa (3b1f5bd: 113), kaikki base -55
-//    tai xtalk 0,5 ja peak >= 40, sekä 3000 / 0 / 60 / -55. Tiukka
-//    tarkistus (test_return_wave_with_crosstalk_locks_on_intake, 6 solua x 4
-//    siementä, xtalk 0-0,5): väärät 0, kanavan rpm <= 0,17 %. Golden
-//    sim_return_wave_h1 lukittuu 4,42 s:ssa (900 rpm, base -30, peak 40).
-//    Yllä olevat luvut mitattiin ennen paluuaaltokorjausta (3b1f5bd);
-//    test_dsp:n mittausrivit ovat sen jälkeen samat paitsi rpm max xtalk
-//    0,3:n alipaineaskeleessa ja -rampissa 1,007 -> 1,009-1,010 x.
+//  - Kaikki yllä olevat mittaukset on tehty ennen paluuaaltokorjausta (haaran
+//    3b1f5bd koodilla); test_dsp:n mittausrivit ovat korjauksen jälkeen samat
+//    paitsi rpm max xtalk 0,3:n alipaineaskeleessa ja -rampissa 1,007 ->
+//    1,009-1,010 x.
+//  - Positiivinen paluuaalto (EngineSim peak, 29.11.2026, tämä koodi;
+//    tools/dsp_sweep, 8 siementä, docs/dsp-kartoitus.md §8). Ruudukko 600-3000
+//    rpm x xtalk 0/0,15/0,3/0,5 x peak 0/20/40/60 x base -10/-30/-45/-55:
+//    väärä tuomio, väärä rpm_too_high ja yli 5 %:n rpm-virhe 0 solua 384:stä
+//    (7fdc0cb: 7 / 13 / 37); lukitusosuus alle 50 % 15 solussa (3b1f5bd:
+//    166). Joutokäyntialue 800-1300 rpm x xtalk 0,15-0,35 x peak 35-55 x base
+//    -40/-45/-50 (144 solua): väärää 0, mutta lukitusosuus alle 50 % 27
+//    solussa ja 15 solussa sekä 7fdc0cb että 3b1f5bd lukittuvat 8/8 ja tämä
+//    0-1/8 (esim. 1000 / 0,15 / 55 / -45, 1300 / 0,35 / 45 / -45). Heikkous
+//    ei rajoitu base -55:een eikä xtalk 0,5:een: se on koko alue, jossa
+//    paluuaalto on >= 2 x imun syvyys (peak >= 40-45 / depth 20) ja
+//    ristivuotoa on. Tunnettu raja, ks. Suunnittelurajat. Tiukka tarkistus
+//    (test_return_wave_with_crosstalk_locks_on_intake, 9 solua x 4
+//    siementä): väärät 0; kanavan rpm <= 0,28 % paitsi 2000 rpm:n soluissa
+//    0,7-1,35 % (40-48 % sykleistä hylätään). Golden sim_return_wave_h1
+//    lukittuu 4,42 s:ssa (900 rpm, base -30, peak 40).
 //
 // Suunnittelurajat:
 //  - xtalk 0,5 (omistajuuden marginaali 1 - xtalk >= 0,5 > kOwnMargin)
@@ -240,7 +248,24 @@
 //    irrotetun alapuolella: jos niiden paluuaalto käy lähellä ilmanpainetta
 //    (base -30, peak >= 20), irrotettua letkua ei tunnisteta tasostaan, ja
 //    takaisinkytkennän askel kulkee tavallisena ehdokkaana omistajuuden läpi
-//    (ei mitattu; FaultHose tulee statuksen tasosta, rivi 6).
+//    (ei mitattu; FaultHose tulee statuksen tasosta, rivi 6). Marginaali
+//    muiden huippuun on sama kVentKpa (toteuttajan valinta, ei testin
+//    kiinnittämä: 0,8 x kVentKpa menee kaikista testeistä läpi). Muiden
+//    kanavien taso luetaan kalibroidusta näytteestä samoin kuin oman: oman
+//    kanavan x on testin perustelema (test_short_fault_keeps_healthy_channels),
+//    muiden x vain yhdenmukaisuuden vuoksi (suodatettu y menee testeistä läpi).
+//  - Paluuaalto (peak >= 2 x imun syvyys) ja ristivuoto 0,15-0,35: omistajuus
+//    päätetään merkkitasolla, kun oma pulssi on noussut vasta ~0,3 x
+//    syvyyden, joten nousuvertailu on herkkä aallon jälkivärähtelylle. Kanava
+//    jää ilman lukitusta myös joutokäynnin alipaineella (base -40...-50,
+//    800-1300 rpm, ks. mittaukset yllä). Suunta on turvallinen (ei rpm:ää,
+//    ei tuomiota). Korjausehdotus (ei tehty): päätös myöhemmin, kun pulssi on
+//    noussut enemmän; se muuttaa kirjausviivettä ja lukitusaikoja.
+//  - Letku irti + paluuaalto + ristivuoto 0,3 (test_return_wave_with_hose_off
+//    _never_wrong): ehjät kanavat jäävät ilman lukitusta (900 / 0,3 / 40 / -30
+//    ja 1500 / 0,3 / 20 / -30), ja base -45:llä ehjä kanava lukittuu välillä
+//    irrotetun sylinterin vuotoon (täysi jakso: keskiarvo ja rpm oikein,
+//    merkki väärä).
 //  - Heikko sylinteri (0,3-0,5 x muiden syvyydestä): oikein xtalk 0,5:een
 //    asti käynnistyksissä ja 0,3:een asti käytössä; sen oma kanava saa jäädä
 //    ilman has_pulsea (pikablipeissä ja 4500-6000 rpm:llä se putoaa usein),
@@ -385,6 +410,11 @@ class Dsp {
   // pudotus on oma mutta nousu on vuotoa seuraavan sylinterin noususta
   // aaltoonsa (isOwn).
   static constexpr float kLeakRise = 2.0f;
+  // Vuodon omistajan pudotusehto: muun kanavan on myös pudonnut vähintään
+  // tämän kertaa oma nousu, jotta pelkkä nousu (letku irtoaa, anturi palaa)
+  // ei estä. Toteuttajan valinta 29.11.2026 (0,6 = aiempi kLeakRise x
+  // kMarkFrac; oma vakio, jottei merkkitason muutos siirrä omistajuusrajaa).
+  static constexpr float kLeakFall = 0.6f;
   // "Samanaikainen" pudotus = minimi pulssin keskikohdan +- tämän monen
   // näytteen sisällä. Suodatetun pulssin pohja on leveä (joutokäynnillä 3 ms:n
   // viive-ero letkuissa muuttaa sitä ~2 %), mutta 6000 rpm:llä naapurisylinterin
@@ -1142,7 +1172,7 @@ class Dsp {
   //    edeltävän sylinterin paluuaalto (H1) laskee juuri oman imun alussa
   //    (900 rpm, base -30, peak 40: pudotus 1,4 x oma, nousu 0,3 x), ja
   //    vanha pelkkä pudotusvertailu hylkäsi kaikki omat pulssit;
-  //  - se on myös pudonnut (>= kLeakRise x kMarkFrac = 0,6 x oma nousu) ja
+  //  - se on myös pudonnut (>= kLeakFall = 0,6 x oma nousu) ja
   //    nousee >= kLeakRise x omaa enemmän:
   //    pulssin nousu on vuotoa. Paluuaallon kanssa oman aallon lasku ja
   //    seuraavan sylinterin imun vuoto tekevät kuopan, jonka pudotus on oma
@@ -1174,7 +1204,7 @@ class Dsp {
       if (j == i || (!live(i, j) && live(i, kChannels - i - j))) continue;
       const float fj = fallOf(ch_[j], m_age, width, rj);
       if (fj > keep * fi && rj > keep * ri) return false;
-      if (rj >= kLeakRise * ri && fj >= kLeakRise * kMarkFrac * ri) return false;
+      if (rj >= kLeakRise * ri && fj >= kLeakFall * ri) return false;
     }
     return true;
   }

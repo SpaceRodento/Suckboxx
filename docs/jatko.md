@@ -28,12 +28,13 @@ omistajuusmallissa, ja siirto on kesken.
 punainen välitila on korjattu. Juurisyyt olivat letku irti -testi (aallon huippu
 ilmanpaineessa) ja pelkkä pudotusvertailu omistajuudessa (edeltävän sylinterin aallon lasku);
 korjaus [firmware.md](firmware.md) §4.2, mittaukset [dsp-kartoitus.md](dsp-kartoitus.md) §8.
-Kaikki 15 natiivihakemistoa (360 testiä, uusi `test_return_wave_with_crosstalk_locks_on_intake`),
-goldenit 4/4 (`.expect` ennallaan), GCC 8.4, Python 19 ja `esp32dev_adc` (RAM 121 064 t,
-+24 t; flash 921 013 t, +420 t) vihreinä. Kartoitus: väärä tuomio ja väärä rpm 0 solua;
-**avoinna** 5 solua (`base` −55, `peak` 40–60, enimmäkseen `xtalk` ≥ 0,3, sekä
-3000 / 0 / 60 / −55), joissa M tai C lukittui mutta N ei (dsp-kartoitus.md §8). WP-2c-penkki
-= haara, S2-penkki = master.
+Katselmuksen jälkeen (29.11.2026) kaikki 15 natiivihakemistoa (362 testiä; uudet
+`test_return_wave_with_crosstalk_locks_on_intake`, `test_return_wave_with_hose_off_never_wrong`
+ja `test_hose_off_after_start_from_atmosphere`), goldenit 4/4 (`.expect` ennallaan), GCC 8.4,
+Python ja `esp32dev_adc` vihreinä. Kartoitus 528 solua: väärä tuomio ja väärä rpm 0 solua.
+**Avoinna** (Avoimet 6, S16): suurella paluuaallolla ja ristivuodolla N jää ilman lukitusta
+myös joutokäynnin alipaineella `base` −40…−50, ei vain `base` −55:ssä (dsp-kartoitus.md §8).
+WP-2c-penkki = haara, S2-penkki = master.
 
 **Tunnettu punainen välitila** (ennen paluuaaltokorjausta; kaikki samasta syystä: ei S2:n
 paluuaaltokorjausta):
@@ -81,8 +82,8 @@ base −30/−55) 900–1500 rpm:ssä eikä 3000 rpm:n peak 60 -soluissa. Joutok
 
 Seuraavaksi: S2:n paluuaaltokorjaus omistajuusmalliin (laukaisu/keskikohta tasanteen
 yli), jolloin neljä punaista vihertyy; sen jälkeen S16 uudelleen ja vasta sitten
-`dev/integraatio`on. Vanhan mallin kuolleita viittauksia on vielä
-[ideat.md](ideat.md):n WP-2-kohdassa ja [yoajo/paketit/S16-*.md](yoajo/paketit/):ssä.
+`dev/integraatio`on. (Paluuaaltokorjaus ja S16 tehty, ks. yllä ja Avoimet 6.) Vanhan
+mallin kuolleita viittauksia on vielä [ideat.md](ideat.md):n WP-2-kohdassa.
 
 ## Oraakkelit
 
@@ -207,17 +208,19 @@ DSP EngineSim-penkissä (16 siementä, ennen → nyt): rpm-pudotus 3000 → 850 
 5. **Omistajan päätettävät:** 31.10.2026 avoimet päätettiin (D15, D16; omistaja delegoi).
    Uusia avoimia: §8:n "mitä UI näyttää" -sarakkeen erot koodiin ja rivin 11 "anturi
    vaihdettu", jota koodi ei tunnista (yöpaketti S13 tuottaa vaihtoehdot).
-6. **DSP, ristivuoto ja paluuaalto yhdessä (S2:n havainto):** `xtalk` 0,3 ja `peak` ≥ 20
-   1500 rpm:ssä antaa rpm:n 2,5–2,8-kertaisena (cv-ehto silti läpi), ja base −30 + xtalk 0,3
-   + peak 60 600–900 rpm:ssä ei anna rpm:ää lainkaan. Vika on vanha (S2 ei muuta sitä).
-   Tasauskanavista ei ole tietoa (D6, SE-letkut puristetaan kiinni, D16), joten ensimmäinen
-   moottorinauhoitus ratkaisee, onko tämä todellinen. Yöpaketti S16. S2 korjasi pelkän
-   paluuaallon (Valmiit-taulukko). Kartoitustyökalu ja lähtötaso 29.11.2026:
-   [dsp-kartoitus.md](dsp-kartoitus.md). Statuksen tilasta mitattuna 1500 rpm:n monistus
-   näyttää rivin 9 ("Säädä joutokäynnillä"), ei vihreää. Väärä tuomio syntyy vasta
-   `xtalk` 0,5:llä (600–900 rpm, `peak` 60).
-   Yhdistetty omistajuusmalli (29.11.2026) ei monista rpm:ää
-   tässä otoksessa, mutta ei lukitu leikkautumattomalla paluuaallolla (ks. Yhdistäminen yllä).
+6. **DSP, ristivuoto ja paluuaalto yhdessä (S16, haara `wp/dsp-tasanne`, 29.11.2026):**
+   omistajuusmalli ja paluuaaltokorjaus poistavat väärän rpm:n ja väärän tuomion kaikista
+   528 kartoitetusta solusta (master: väärä tuomio 7, väärä rpm 37 solua), ja S2 säilyy
+   (tasanne 8/8, golden `sim_return_wave_h1` ennallaan). **Jää auki:** kun paluuaalto on
+   ≥ 2 × imun syvyys ja ristivuotoa on 0,15–0,35, kanava jää usein ilman lukitusta, myös
+   joutokäynnin alipaineella `base` −40…−50 (15 solua 144:stä, joissa master ja haara
+   lukittuvat 8/8). Suunta on turvallinen ("ei signaalia"). Ensimmäinen
+   moottorinauhoitus ratkaisee, ovatko paluuaalto ja ristivuoto näin suuria (D16:
+   SE-letkut puristetaan kiinni, joten `xtalk` voi olla ~0, jolloin eroa ei ole). Kolme
+   kysymystä omistajalle (omistajuuspäätöksen myöhentäminen nyt vai nauhoituksen jälkeen,
+   letku irti -tilan ehjät kanavat, 2000 rpm:n 1 %:n raja):
+   [S16](yoajo/paketit/S16-dsp-ristivuoto-paluuaalto.md). Luvut:
+   [dsp-kartoitus.md](dsp-kartoitus.md) §8.
 7. **ESPAsyncWebServer:** `_onDisconnect`in kilpatilanne on auki myös kirjaston mainissa
    (26.10.2026). Aiempi kahden rivin ehdotus (`_lockmq` `_onDisconnect`issa) on R13:n mukaan
    vajaa: lukko on vapautettava ennen `_handleDisconnect`ia, ja `connected()` lukee `_client`in

@@ -223,10 +223,17 @@ mitattu uudelleen), ei kekoa.
      sylinterin imun vuoto tekevät valepulssin, jonka pudotus on oma. Kuoppavertailu
      (pudotus JA nousu) ja vuodon omistajan nousu (`kLeakRise`) ratkaisevat molemmat.
   Kartoitus (`tools/dsp_sweep`, [dsp-kartoitus.md](dsp-kartoitus.md) §8): väärä tuomio 0 ja
-  väärä rpm 0 solua 288:sta; WP-2c-penkki haaran tasolla, S2-penkki masterin tasolla
-  (tasanne 8/8, joutokäynti 0/98 alle 16/16). Avoinna: 5 solua `base` −55 + `peak` 40–60 +
-  `xtalk` 0,3–0,5 sekä 3000 / 0 / 60 / −55, joissa master tai haara lukittui mutta uusi ei
-  (dsp-kartoitus.md §8).
+  väärä rpm 0 solua 384:stä (`base` −10 / −30 / −45 / −55) ja 144 joutokäyntialueen solusta;
+  WP-2c-penkki haaran tasolla, S2-penkki masterin tasolla (tasanne 8/8, joutokäynti 0/98
+  alle 16/16). **Tunnettu heikkous:** kun paluuaalto on ≥ 2 × imun syvyys (`peak` 40–60,
+  depth 20) ja ristivuotoa on 0,15–0,35, kanava jää usein ilman lukitusta myös
+  joutokäynnin alipaineella (`base` −40…−50, 800–1300 rpm): 15 solussa 144:stä sekä master
+  että haara lukittuvat 8/8 ja uusi 0–1/8. Suunta on turvallinen (ei rpm:ää, ei tuomiota).
+  Sama letku irti -tilassa: ehjät kanavat jäävät ilman lukitusta (900 / 0,3 / 40 / −30,
+  1500 / 0,3 / 20 / −30), ja `base` −45:llä ehjä kanava lukittuu välillä irrotetun
+  sylinterin vuotoon (täysi jakso, keskiarvo oikein). Ratkaisu odottaa
+  moottorinauhoitusta (paluuaallon todellinen koko) tai omistajan päätöstä
+  omistajuuspäätöksen myöhentämisestä (dsp-kartoitus.md §8, jatko.md Avoimet 6).
 - `sensor_fault`: mV ulkona `[fault_lo_mv, fault_hi_mv]` yhtäjaksoisesti `fault_hold_s`.
   Oletukset 150 / 2950 mV (D15, 31.10.2026): mitatun ADC-ikkunan (eFuse 142–3150 mV) sisällä
   ja anturin laillisen alueen (200–2700 mV ±50 mV, rauta.md §1.2, §1.4) ulkopuolella.

@@ -2167,6 +2167,58 @@ void test_reconnected_hose_is_not_a_witness() {
   TEST_ASSERT_FALSE_MESSAGE(worst.dropped || worst5.dropped, "has_pulse putosi terveeltä kanavalta");
 }
 
+void test_hose_off_after_start_from_atmosphere() {
+  // Letku irti -testin muiden kanavien huippu (top_now, top_prev; dsp.h
+  // kVentKpa) on kahden viimeisimmän oman pulssivälin suurin näyte, ja
+  // top_now alkaa alusta jokaisella omalla pulssilla. Ilmanpaineesta
+  // käynnistettäessä (moottori seis 0-0,5 s) muiden huippu olisi muuten
+  // ilmanpaine koko ajon, eikä irrotettua letkua tunnistettaisi DSP:ssä
+  // (katselmus 29.11.2026, mutantti m12). Irrotetun kanavan on oltava kuollut
+  // (ei kirjattua sykliä irrotuksesta asettumiseen) ja takaisinkytkennän
+  // askeleen on mentävä ohi ilman väärää sykliä (kuten
+  // test_reconnected_hose_is_not_a_witness). Tapaukset ovat toteuttajan:
+  // joutokäynti 850 rpm, xtalk 0 ja 0,3, letku irti 150 ja 400 ms.
+  struct Case {
+    float xt;
+    uint32_t seed;
+    int ch;
+    long dur;
+  };
+  const Case cases[] = {{0.0f, 1, 0, 400}, {0.3f, 2, 1, 400}, {0.0f, 3, 2, 150}, {0.3f, 4, 0, 150}};
+  SimRun worst;
+  int dead_cycles = 0;
+  for (const Case& k : cases) {
+    sbx::SimParams p;
+    p.rpm = 850.0f;
+    p.xtalk = k.xt;
+    p.seed = k.seed;
+    SimOpts o;
+    o.off_t1 = 0;
+    o.off_t2 = 500;
+    o.t0 = o.t_end = 3500;
+    o.total = 6000;
+    o.hose_mask = 1 << k.ch;
+    o.hose_t = 3500;
+    o.hose_t2 = o.hose_t + k.dur;
+    const SimRun r = runSim(p, o, [](long, sbx::SimParams&) { return false; });
+    worstOf(worst, r);
+    // Irrotetun kanavan syklit irrotuksesta asettumiseen (kRing näytettä
+    // takaisinkytkennästä, < 100 ms).
+    for (int i = 0; i < g_cycle_count; ++i) {
+      const CycleRecord& rc = g_cycles[i];
+      if (rc.ch == k.ch && rc.t > o.hose_t && rc.t <= o.hose_t2 + 100) ++dead_cycles;
+    }
+  }
+  msg("letku irti ilmanpaineesta käynnistyksen jälkeen: väärät %.0f, irrotetun kanavan syklit %.0f, terveiden väli %.0f ms",
+      static_cast<double>(worst.wrong), static_cast<double>(dead_cycles), static_cast<double>(worst.max_gap));
+  // Tehtävänanto 29.11.2026 ja test_reconnected_hose_is_not_a_witness: 0 väärää.
+  TEST_ASSERT_EQUAL_INT(0, worst.wrong);
+  // dsp.h (kVentKpa): irrotettu kanava on heti kuollut, ei omia pulsseja.
+  TEST_ASSERT_EQUAL_INT(0, dead_cycles);
+  TEST_ASSERT_TRUE(worst.finite);
+  TEST_ASSERT_FALSE_MESSAGE(worst.dropped, "has_pulse putosi terveeltä kanavalta");
+}
+
 void test_single_witness_needs_rhythm() {
   // Yksi todistaja (F2): toinen kanava kuollut (letku irti) tai vaiennut
   // (heikko sylinteri, ohitettu pulssi). nT-välissä todistajan paikat
@@ -3380,10 +3432,24 @@ void test_return_wave_with_crosstalk_locks_on_intake() {
   // 0,3 / 20 / -30 ja 3000 / 0 / 60 / -30 (haara ei lukittunut).
   struct Case {
     float rpm, xt, peak, base;
+    bool rpm1 = true;  // rivin 3 1 %:n rpm-tarkkuus tarkistetaan
   };
   const Case cases[] = {{900.0f, 0.0f, 40.0f, -30.0f},  {900.0f, 0.3f, 35.0f, -55.0f},
                         {900.0f, 0.5f, 60.0f, -30.0f},  {1200.0f, 0.3f, 40.0f, -30.0f},
-                        {1500.0f, 0.3f, 20.0f, -30.0f}, {3000.0f, 0.0f, 60.0f, -30.0f}};
+                        {1500.0f, 0.3f, 20.0f, -30.0f}, {3000.0f, 0.0f, 60.0f, -30.0f},
+                        // Vuotosääntö (isOwn: kLeakRise, kLeakFall) ratkaisee nämä
+                        // (katselmus 29.11.2026, mutantit m05 ja m01): 600 / 0,3 /
+                        // 40 / -55 on dsp.h:n kommentin esimerkki (nousu 3,6 x
+                        // oma). 2000 / 0,3 / 40 / -30: ilman sääntöä väärä
+                        // rpm_too_high 7/8 siemenellä. 2000 / 0,3 / 60 / -55:
+                        // kLeakRise 2,4 ja kLeakFall 0,72 kirjasivat 2 väärää.
+                        // 2000 rpm:n soluissa vain väärät syklit ja has_pulse:
+                        // kanava hylkää 40-48 % sykleistä (välit 360-660 ms), ja
+                        // 8 kirjatun syklin keskiarvo poikkeaa 8 toteutuneesta
+                        // 0,7-1,35 % (tunnettu heikkous, kysymys omistajalle;
+                        // docs/dsp-kartoitus.md).
+                        {600.0f, 0.3f, 40.0f, -55.0f},  {2000.0f, 0.3f, 40.0f, -30.0f, false},
+                        {2000.0f, 0.3f, 60.0f, -55.0f, false}};
   SimRun worst;
   for (const Case& k : cases) {
     SimRun cw;
@@ -3411,10 +3477,63 @@ void test_return_wave_with_crosstalk_locks_on_intake() {
     // Rivi 3 (S2:n valmis-ehto): kaikki kanavat pysyvät lukittuina 3 s:sta.
     TEST_ASSERT_FALSE_MESSAGE(cw.dropped, "has_pulse puuttui t >= 3 s");
     // Rivi 3: rpm-tarkkuus 1 % toteutuneisiin jaksoihin (test_row3_idle_synced).
-    TEST_ASSERT_LESS_THAN_FLOAT(0.01f, cw.ch_rpm_err);
+    if (k.rpm1) TEST_ASSERT_LESS_THAN_FLOAT(0.01f, cw.ch_rpm_err);
     worstOf(worst, cw);
   }
   TEST_ASSERT_TRUE(worst.finite);
+}
+
+void test_return_wave_with_hose_off_never_wrong() {
+  // Letku 3 irti alusta asti + paluuaalto + ristivuoto 0,3 (katselmus
+  // 29.11.2026). Tunnettu raja: ehjät kanavat jäävät näissä ilman lukitusta
+  // (tools/dsp_sweep --sim fault2=1: 900 / 0,3 / 40 / -30 ja 1500 / 0,3 / 20
+  // / -30 0/8 siementä). Haara 3b1f5bd "lukittuu" 900 / -30:ssä 8/8, mutta
+  // tällä tiukalla tarkistuksella väärään merkkiin: 116 väärää sykliä 4
+  // siemenellä. Katselmuksen mukaan syy on kuoppa- ja vuotosääntö (isOwn;
+  // vanha pelkkä pudotusvertailu lukittuu 6 solua enemmän), ei letku irti
+  // -testi (othersHigh pois ei muuta tulosta).
+  //  - base -30: 0 väärää sykliä (tehtävänanto 29.11.2026, strictCheck).
+  //  - base -45: ehjä kanava lukittuu välillä irrotetun sylinterin vuotoon
+  //    (11 sykliä 4 siemenellä, jakso täysi T). Täysi jakso antaa saman
+  //    syklin keskiarvon ja rpm:n, joten tässä kiinnitetään D1:n
+  //    keskiarvoraja (0,1 kPa, test_accuracy_idle_to_3000_rpm; ei
+  //    leikkautumista, -45 + 40 < 0) eikä väärien määrää. Väärät syklit ja
+  //    ehjien kanavien has_pulse ovat kysymyksiä omistajalle (§8 rivi 6).
+  struct Case {
+    float rpm, peak, base;
+    bool strict;  // 0 väärää sykliä
+  };
+  const Case cases[] = {{900.0f, 40.0f, -30.0f, true}, {1500.0f, 20.0f, -30.0f, true}, {900.0f, 40.0f, -45.0f, false}};
+  for (const Case& k : cases) {
+    SimRun cw;
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+      sbx::SimParams p;
+      p.rpm = k.rpm;
+      p.xtalk = 0.3f;
+      p.peak_kpa = k.peak;
+      p.base_kpa = k.base;
+      p.seed = seed;
+      SimOpts o;
+      o.watch_from = 3000;
+      o.t0 = o.t_end = 4000;
+      o.total = 7000;
+      o.hose_mask = 4;
+      o.hose_t = 0;
+      o.check_from = 4000;
+      worstOf(cw, runSim(p, o, [](long, sbx::SimParams&) { return false; }));
+    }
+    msg("letku 3 irti + paluuaalto %.0f rpm, xtalk 0,3, peak %.0f, base %.0f: väärät %.0f, ehjä ilman pulssia %.0f",
+        static_cast<double>(k.rpm), static_cast<double>(k.peak), static_cast<double>(k.base),
+        static_cast<double>(cw.wrong), cw.dropped ? 1.0 : 0.0);
+    msg("  pisin väli %.0f ms, kanavan ka-virhe %.3f kPa", static_cast<double>(cw.max_gap),
+        static_cast<double>(cw.ch_mean_err));
+    if (k.strict) {
+      TEST_ASSERT_EQUAL_INT(0, cw.wrong);
+    } else {
+      TEST_ASSERT_LESS_THAN_FLOAT(0.1f, cw.ch_mean_err);
+    }
+    TEST_ASSERT_TRUE(cw.finite);
+  }
 }
 
 // --- kohinalattia ------------------------------------------------------------------
@@ -3515,6 +3634,7 @@ int main() {
   RUN_TEST(test_short_fault_does_not_bias_channel_mean);
   RUN_TEST(test_hose_pulled_at_vacuum_step);
   RUN_TEST(test_short_fault_keeps_healthy_channels);
+  RUN_TEST(test_hose_off_after_start_from_atmosphere);
   RUN_TEST(test_single_witness_needs_rhythm);
   RUN_TEST(test_hose_swap_relearns_firing_order);
   RUN_TEST(test_faulted_channel_relocks_on_small_pulses);
@@ -3538,6 +3658,7 @@ int main() {
   RUN_TEST(test_missed_pulse_does_not_halve_rpm);
   RUN_TEST(test_return_wave_plateau_keeps_lock);
   RUN_TEST(test_return_wave_with_crosstalk_locks_on_intake);
+  RUN_TEST(test_return_wave_with_hose_off_never_wrong);
   RUN_TEST(test_displayed_mean_noise_floor_at_idle);
   RUN_TEST(test_nan_sample_does_not_poison_state);
   return UNITY_END();
