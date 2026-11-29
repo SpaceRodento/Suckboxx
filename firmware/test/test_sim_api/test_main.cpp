@@ -58,7 +58,8 @@ bool sameParams(const SimParams& a, const SimParams& b) {
               a.rpm_drift == b.rpm_drift && a.base_kpa == b.base_kpa && a.depth_kpa == b.depth_kpa &&
               a.intake_frac == b.intake_frac && a.res_kpa == b.res_kpa &&
               a.res_decay_s == b.res_decay_s && a.xtalk == b.xtalk && a.peak_kpa == b.peak_kpa &&
-              a.noise_mv == b.noise_mv && a.seed == b.seed;
+              a.noise_mv == b.noise_mv && a.spike_mv == b.spike_mv &&
+              a.spike_rate_hz == b.spike_rate_hz && a.seed == b.seed;
   for (int i = 0; i < kChannels; ++i) {
     same = same && a.sync_err_kpa[i] == b.sync_err_kpa[i] && a.res_hz[i] == b.res_hz[i] &&
            a.sensor_offset_kpa[i] == b.sensor_offset_kpa[i] &&
@@ -78,10 +79,13 @@ void tearDown() {}
 
 void test_keys_in_section5_order() {
   // §5: engine_on, rpm, jitter, drift, base, err1..3, depth, res, xtalk, peak,
-  // noise, fault1..3 (sama järjestys kuin mock_server.py SIM_KEYS).
-  const char* expect[] = {"engine_on", "rpm", "jitter", "drift", "base", "err1", "err2", "err3",
-                          "depth", "res", "xtalk", "peak", "noise", "fault1", "fault2", "fault3"};
-  TEST_ASSERT_EQUAL_INT(16, kSimKeyCount);
+  // noise, fault1..3 (sama järjestys kuin mock_server.py SIM_KEYS). S5 (29.11.2026)
+  // lisäsi spike ja spike_rate loppuun: lisäys, ei vanhojen indeksien muutos
+  // (S5-paketti "lisäys, ei olemassa olevan muutosta", docs/firmware.md §5).
+  const char* expect[] = {"engine_on", "rpm", "jitter", "drift", "base",   "err1",
+                          "err2",      "err3", "depth", "res",   "xtalk",  "peak",
+                          "noise",     "fault1", "fault2", "fault3", "spike", "spike_rate"};
+  TEST_ASSERT_EQUAL_INT(18, kSimKeyCount);
   for (int i = 0; i < kSimKeyCount; ++i) {
     TEST_ASSERT_EQUAL_STRING(expect[i], sbx::simKey(i).key);
     TEST_ASSERT_EQUAL_INT(i, sbx::simFindKey(expect[i]));
@@ -100,7 +104,7 @@ void test_get_json_defaults_match_mock() {
   assertJson(
       "{\"engine_on\":1,\"rpm\":850,\"jitter\":0.01,\"drift\":0,\"base\":-55,\"err1\":0,"
       "\"err2\":0,\"err3\":0,\"depth\":20,\"res\":3,\"xtalk\":0,\"peak\":0,\"noise\":2,"
-      "\"fault1\":0,\"fault2\":0,\"fault3\":0}",
+      "\"fault1\":0,\"fault2\":0,\"fault3\":0,\"spike\":0,\"spike_rate\":0}",
       g_json);
 }
 
@@ -122,11 +126,14 @@ void test_get_json_maps_every_field() {
   p.fault[0] = SimFault::HoseOff;
   p.fault[1] = SimFault::SensorLow;
   p.fault[2] = SimFault::SensorHigh;
+  p.spike_mv = 85.0f;
+  p.spike_rate_hz = 1.5f;
   TEST_ASSERT_GREATER_THAN(0, static_cast<long long>(sbx::simToJson(p, g_json, sizeof(g_json))));
   assertJson(
       "{\"engine_on\":0,\"rpm\":912.346,\"jitter\":0.025,\"drift\":-60,\"base\":-48.5,"
       "\"err1\":0.5,\"err2\":-2.5,\"err3\":4,\"depth\":18,\"res\":1.5,\"xtalk\":0.3,"
-      "\"peak\":12,\"noise\":3.5,\"fault1\":1,\"fault2\":2,\"fault3\":3}",
+      "\"peak\":12,\"noise\":3.5,\"fault1\":1,\"fault2\":2,\"fault3\":3,\"spike\":85,"
+      "\"spike_rate\":1.5}",
       g_json);
 }
 
@@ -135,7 +142,7 @@ void test_get_json_buffer() {
   // Kentät suoraan (simSet rajaisi): ohjelmallinen kutsuja voi asettaa mitä vain.
   SimParams p;
   p.rpm = p.rpm_jitter = p.rpm_drift = p.base_kpa = p.depth_kpa = p.res_kpa = p.xtalk =
-      p.peak_kpa = p.noise_mv = -12345.6f;
+      p.peak_kpa = p.noise_mv = p.spike_mv = p.spike_rate_hz = -12345.6f;
   for (int i = 0; i < kChannels; ++i) p.sync_err_kpa[i] = -12345.6f;
   const size_t n = sbx::simToJson(p, g_json, sizeof(g_json));
   TEST_ASSERT_GREATER_THAN(0, static_cast<long long>(n));
@@ -180,7 +187,7 @@ void test_post_maps_every_key_to_its_field() {
       {"err2", "-3", -3.0f},    {"err3", "7", 7.0f},      {"depth", "15", 15.0f},
       {"res", "4", 4.0f},       {"xtalk", "0.2", 0.2f},   {"peak", "9", 9.0f},
       {"noise", "5", 5.0f},     {"fault1", "1", 1.0f},    {"fault2", "2", 2.0f},
-      {"fault3", "3", 3.0f}};
+      {"fault3", "3", 3.0f},    {"spike", "85", 85.0f},   {"spike_rate", "1,5", 1.5f}};
   for (const Case& c : cases) {
     SimParams p;
     TEST_ASSERT_EQUAL_INT(R(SimSetResult::Ok), R(sbx::simSetText(p, c.key, c.text)));
@@ -200,6 +207,10 @@ void test_post_maps_every_key_to_its_field() {
   TEST_ASSERT_EQUAL_FLOAT(-4.0f, p.sync_err_kpa[2]);
   TEST_ASSERT_EQUAL_INT(F(SimFault::SensorLow), F(p.fault[1]));
   TEST_ASSERT_FALSE(p.engine_on);
+  sbx::simSetText(p, "spike", "90");
+  sbx::simSetText(p, "spike_rate", "2");
+  TEST_ASSERT_EQUAL_FLOAT(90.0f, p.spike_mv);
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, p.spike_rate_hz);
 }
 
 void test_post_is_atomic_with_mock_error_texts() {
@@ -262,7 +273,10 @@ void test_post_clamps_to_engine_sim_limits() {
       {"depth", "-5", 0.0f},                {"noise", "5000", 1000.0f},
       {"engine_on", "5", 1.0f},             {"fault1", "7", 3.0f},
       {"fault3", "-2", 0.0f},               {"rpm", "1e99", EngineSim::kRpmMax},
-      {"drift", "-1e99", -2000.0f}};
+      {"drift", "-1e99", -2000.0f},
+      // S5: rajat = EngineSimin kSpikeMvMax / kSpikeRateMax (toteuttaja, mekanismi).
+      {"spike", "5000", 1000.0f},           {"spike", "-1", 0.0f},
+      {"spike_rate", "2000", 1000.0f},      {"spike_rate", "-3", 0.0f}};
   for (const Case& c : cases) {
     SimParams p;
     TEST_ASSERT_EQUAL_INT_MESSAGE(R(SimSetResult::Ok), R(sbx::simSetText(p, c.key, c.text)), c.text);

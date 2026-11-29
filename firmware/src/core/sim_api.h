@@ -41,7 +41,7 @@ struct SimKeyInfo {
 
 enum class SimKey : uint8_t {
   EngineOn, Rpm, Jitter, Drift, Base, Err1, Err2, Err3,
-  Depth, Res, Xtalk, Peak, Noise, Fault1, Fault2, Fault3, Count
+  Depth, Res, Xtalk, Peak, Noise, Fault1, Fault2, Fault3, Spike, SpikeRate, Count
 };
 constexpr int kSimKeyCount = static_cast<int>(SimKey::Count);
 
@@ -66,6 +66,10 @@ inline const SimKeyInfo& simKey(int i) {
       {"fault1", 0.0f, 3.0f, true},           // SimFault: 0 ei, 1 letku, 2 alas, 3 ylös
       {"fault2", 0.0f, 3.0f, true},
       {"fault3", 0.0f, 3.0f, true},
+      // S5 (29.11.2026): lisätty loppuun, jotta vanhojen avainten järjestys ja
+      // indeksit säilyvät. ADC-piikit: amplitudi mV, taajuus /s/kanava.
+      {"spike", 0.0f, 1000.0f, false},        // kSpikeMvMax
+      {"spike_rate", 0.0f, 1000.0f, false},   // kSpikeRateMax = kSampleRateHz
   };
   static_assert(sizeof(kKeys) / sizeof(kKeys[0]) == static_cast<size_t>(kSimKeyCount),
                 "SimKey ja avaintaulukko eri mittaisia");
@@ -102,6 +106,8 @@ inline float simGet(const SimParams& p, int i) {
     case SimKey::Fault1: return static_cast<float>(static_cast<uint8_t>(p.fault[0]));
     case SimKey::Fault2: return static_cast<float>(static_cast<uint8_t>(p.fault[1]));
     case SimKey::Fault3: return static_cast<float>(static_cast<uint8_t>(p.fault[2]));
+    case SimKey::Spike: return p.spike_mv;
+    case SimKey::SpikeRate: return p.spike_rate_hz;
     case SimKey::Count: break;
   }
   return std::numeric_limits<float>::quiet_NaN();
@@ -131,6 +137,8 @@ inline void simSet(SimParams& p, int i, float v) {
     case SimKey::Fault1: p.fault[0] = static_cast<SimFault>(static_cast<uint8_t>(v)); break;
     case SimKey::Fault2: p.fault[1] = static_cast<SimFault>(static_cast<uint8_t>(v)); break;
     case SimKey::Fault3: p.fault[2] = static_cast<SimFault>(static_cast<uint8_t>(v)); break;
+    case SimKey::Spike: p.spike_mv = v; break;
+    case SimKey::SpikeRate: p.spike_rate_hz = v; break;
     case SimKey::Count: break;
   }
 }

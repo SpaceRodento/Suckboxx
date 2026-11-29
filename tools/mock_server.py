@@ -270,6 +270,9 @@ SIM_KEYS = [  # (avain, oletus, min, max, kokonaisluku)
     ("fault1", 0, 0, 3, True),
     ("fault2", 0, 0, 3, True),
     ("fault3", 0, 0, 3, True),
+    # S5: ADC-piikit (engine_sim.h spike_mv / spike_rate_hz), lisätty loppuun.
+    ("spike", 0.0, 0.0, 1000.0, False),       # mV, kSpikeMvMax
+    ("spike_rate", 0.0, 0.0, 1000.0, False),  # /s/kanava, kSpikeRateMax = kSampleRateHz
 ]
 SIM_INDEX = {k[0]: k for k in SIM_KEYS}
 
@@ -316,6 +319,9 @@ class Engine:
 
     def __init__(self, seed, sensor_err):
         self.rng = random.Random(seed)
+        # Piikit omasta virrastaan kuten engine_sim.h:ssa: piikkiasetus ei siirrä
+        # kohinan tai jitterin arvontaa.
+        self.spike_rng = random.Random(seed ^ 0x5D1CE5A5)
         self.p = default_sim()
         if sensor_err:
             # R4: anturin oma virhe ±2 kPa / muutama %, jotta nollauksen ja
@@ -425,6 +431,11 @@ class Engine:
                 meas = (1.0 + self.gain_err[c]) * kpa + self.offset[c]
                 v = min(max(vz + k * meas, lo_mv), hi_mv)
                 v = min(max(v + p["noise"] * g, 0.0), 3300.0)
+            # ADC-piikki (S5) kaikissa tiloissa; arvonta joka näytteellä.
+            u = self.spike_rng.random()
+            prob = min(max(p["spike_rate"], 0.0), 1000.0) * DT
+            if u < prob and p["spike"] > 0.0:
+                v = min(max(v + (p["spike"] if u < 0.5 * prob else -p["spike"]), 0.0), 3300.0)
             mv[c] = int(v + 0.5)
         for c in range(KCH):
             z = self.res[c] * self.rot
