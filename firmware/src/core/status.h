@@ -142,10 +142,20 @@ class StatusMachine {
 
   // Nollaa ajastimet: uusi master tai uudet kynnykset = uusi vakausjakso
   // (D7: nollataso vaihtui, vanha vakaus ei kerro uudesta viitteestä mitään).
+  // Poikkeus (S12): letkuvian hystereesin muisti säilyy, jos letkuvian rajat
+  // (hose_off_kpa, hose_hyst_kpa) eivät muutu. Se ei ole ajastin vaan tieto
+  // kanavan fyysisestä tilasta, eikä masterin vaihto (D7, kesken säädön) muuta
+  // sitä: ilman tätä hystereesialueella (2,0-2,2 kPa) irti oleva letku vaihtoi
+  // otsikkoa "ei alipainetta" -> "Odota" -> "ei pulssia" (S1-katselmus,
+  // löydös 6). Uudet rajat = uusi sisääntulo, joten silloin muisti nollataan.
   void configure(const StatusParams& p) {
+    const bool keep_hose = p.hose_off_kpa == p_.hose_off_kpa && p.hose_hyst_kpa == p_.hose_hyst_kpa;
+    bool latched[kChannels];
+    for (int i = 0; i < kChannels; ++i) latched[i] = keep_hose && hose_latched_[i];
     p_ = p;
     master_ = p.master < kChannels ? p.master : 0;
     reset();
+    for (int i = 0; i < kChannels; ++i) hose_latched_[i] = latched[i];
   }
 
   void reset() {
@@ -159,8 +169,8 @@ class StatusMachine {
     for (int i = 0; i < kChannels; ++i) {
       lost_run_[i] = false;
       lost_since_[i] = 0.0f;
-      // Varmistus: ensimmäinen päivitys tyhjentäisi muistin joka tapauksessa,
-      // koska pitoaika (kHoseHoldS) alkaa alusta (mutaatiokierros WP-9).
+      // Ajan taaksepäin hyppy (update) ja ensimmäinen configure() aloittavat
+      // tyhjästä; configure() palauttaa muistin itse, kun rajat eivät muutu.
       hose_latched_[i] = false;
     }
     zero_run_ = false;
@@ -230,14 +240,19 @@ class StatusMachine {
         cond[i] = Cond::Ok;
       } else if (!others) {
         cond[i] = Cond::Idle;                      // rivit 1+8: kaikki hiljaa
-      } else if (std::fabs(c.level_kpa) < hoseLimit(i) && now - lost_since_[i] >= kHoseHoldS) {
+      } else if (std::fabs(c.level_kpa) < hoseLimit(i) &&
+                 (hose_latched_[i] || now - lost_since_[i] >= kHoseHoldS)) {
         // Rivi 6. Viive, koska käynnistyksessä ja sammutuksessa kanavat saavat
         // ja menettävät pulssin eri sykleillä: matalalla alipaineella (täysi
         // kaasu, -8 kPa) taso on jo hose_off_kpa:n alla, kun ensimmäinen
         // kanava menettää pulssin, ja VIKA välähti (sammutuksessa master
         // ensin -> FaultMaster). Oikealla irronneella letkulla taso-EMA
         // tarvitsee joka tapauksessa ~1,7 s, joten viive ei hidasta vikaa.
-        // Poistuminen hystereesillä (hoseLimit, WP-9).
+        // Poistuminen hystereesillä (hoseLimit, WP-9). Muistissa oleva kanava
+        // on jo ollut HoseOff yhtäjaksoisesti (pitoaika täyttynyt), joten
+        // viivettä ei vaadita uudelleen. Yhtäjaksoisessa ajossa tämä ei muuta
+        // mitään (lost_since_ ei ole liikkunut); merkitys on vain configure()n
+        // jälkeen, kun ajastimet alkoivat alusta mutta muisti säilyi (S12).
         cond[i] = Cond::HoseOff;
       } else if (now - lost_since_[i] >= p_.off_hold_s) {
         // Rivin 6 laajennus: ei pulssia, mutta taso ei ole nollassa. Tukossa

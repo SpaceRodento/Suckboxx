@@ -1113,11 +1113,14 @@ void test_row6_hysteresis_exit_and_reentry() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
 }
 
-// Rivi 6 + D7: masterin vaihto (configure) aloittaa uuden jakson, jossa myös
-// hystereesin muisti on tyhjä (§4.7: "Masterin vaihto nollaa ajastimet").
-// Hystereesialueella (2,0-2,2 kPa) oleva kanava ei siksi palaa "irti"-tilaan,
-// vaan sisääntulosääntö pätee alusta: ensin "odota", off_hold_s:n jälkeen tukos.
-void test_row6_hysteresis_memory_cleared_by_configure() {
+// Rivi 6 + D7 (S12): masterin vaihto on tavallinen toimenpide kesken säädön
+// (D7), eikä se muuta letkun fyysistä tilaa. Hystereesialueella (2,0-2,2 kPa)
+// irti oleva letku pitää siksi otsikkonsa configure()n yli joka kierroksella
+// (ei "Odota"-välähdystä eikä vaihtoa "ei pulssia" -tekstiin).
+// Päättäjä: käytösmatriisin rivi 6 (letkuvika) ja D7; mekanismi S12-paketista
+// (S1-katselmus, löydös 6). Kesto off_hold_s + 1 s kattaa sekä "Odota"-jakson
+// että sen jälkeisen tukosluokituksen, joita vanha käytös näytti.
+void test_row6_hysteresis_memory_survives_master_change() {
   const StatusParams def = params();
   StatusInput in = idleSynced();
   settle(in);
@@ -1130,10 +1133,50 @@ void test_row6_hysteresis_memory_cleared_by_configure() {
   StatusParams p = params();
   p.master = 2;
   g.sm.configure(p);
-  r = g.run(in, 1.0f);
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
-  r = g.run(in, def.off_hold_s);
+  TEST_ASSERT_EQUAL_INT(2, g.sm.master());
+  const int n = static_cast<int>((def.off_hold_s + 1.0f) / kDt);
+  for (int k = 0; k < n; ++k) {
+    r = g.step(in);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::FaultHose), static_cast<int>(r.state));
+    TEST_ASSERT_EQUAL_INT(1, r.fault_ch);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei alipainetta, tarkista letku", r.headline);
+  }
+  // Muisti on yhä sama mekanismi: raja + hystereesi ylittyy -> rivin 6 laajennus.
+  // configure() aloitti ajastimet alusta, joten tukos vaatii off_hold_s:n siitä.
+  dropPulse(in, 1, -(def.hose_off_kpa + def.hose_hyst_kpa + 0.02f));
+  r = g.step(in);
   TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei pulssia, tarkista letku", r.headline);
+}
+
+// Rivi 6 (S12): jos letkuvian rajat muuttuvat, vanha muisti kuvasi eri rajoja,
+// joten se nollataan ja sisääntulosääntö pätee alusta: hystereesialueella oleva
+// kanava on ensin "odota" ja off_hold_s:n jälkeen tukos. Päättäjä: S12-paketti
+// ("jos ne muuttuvat, nollaus on perusteltu"). Uudet arvot 0,3 ja 1,95 kPa ovat
+// vain testin syötteitä (config.h:n rajojen sisällä), eivät ehdotuksia.
+void test_row6_hysteresis_memory_cleared_when_hose_limits_change() {
+  const StatusParams def = params();
+  for (int which = 0; which < 2; ++which) {
+    g.begin();
+    StatusInput in = idleSynced();
+    settle(in);
+    dropPulse(in, 1, -1.5f);
+    StatusResult r = hoseHold(in);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::FaultHose), static_cast<int>(r.state));
+    dropPulse(in, 1, -(def.hose_off_kpa + 0.1f));
+    r = g.step(in);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei alipainetta, tarkista letku", r.headline);
+    StatusParams p = params();
+    if (which == 0) {
+      p.hose_hyst_kpa = 0.3f;   // 2,1 kPa olisi yhä uuden hystereesin sisällä
+    } else {
+      p.hose_off_kpa = 1.95f;   // 2,1 kPa olisi yhä vanhan muistin sisällä (1,95 + 0,2)
+    }
+    g.sm.configure(p);
+    r = g.run(in, 1.0f);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SyncState::Unstable), static_cast<int>(r.state));
+    r = g.run(in, def.off_hold_s);
+    TEST_ASSERT_EQUAL_STRING("VIKA: SYL 2 – ei pulssia, tarkista letku", r.headline);
+  }
 }
 
 // Rivi 6 vs. 7: anturivian aika ei ole "pulssittomuutta". Kun anturi toipuu
@@ -1811,7 +1854,8 @@ int main() {
   RUN_TEST(test_row6_realistic_disconnect_sequence);
   RUN_TEST(test_row6_hose_fault_does_not_flicker_at_threshold);
   RUN_TEST(test_row6_hysteresis_exit_and_reentry);
-  RUN_TEST(test_row6_hysteresis_memory_cleared_by_configure);
+  RUN_TEST(test_row6_hysteresis_memory_survives_master_change);
+  RUN_TEST(test_row6_hysteresis_memory_cleared_when_hose_limits_change);
   RUN_TEST(test_row6_hold_times_restart_after_sensor_fault);
   RUN_TEST(test_row6_two_hoses_off);
   RUN_TEST(test_row6_mixed_hose_faults_generic_text);
