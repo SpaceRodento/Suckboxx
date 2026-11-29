@@ -14,6 +14,64 @@ OK, `esp32dev_adc` kääntyy (RAM 36,5 %, flash 70,1 %), golden-toistot 4/4.
 Käyttäjälle: [kayttoohje.md](kayttoohje.md) (mekaanikon ohje, S6). Moottorin tiedot lähteineen:
 [bf50a-huoltotiedot.md](bf50a-huoltotiedot.md) (D16).
 
+## Yhdistäminen 29.11.2026: DSP:n omistajuushaara (S2:n siirto kesken)
+
+Haara `arkisto/2026-11-01-wp2-omistajuus` (3b1f5bd, 31.10.–1.11.2026, 25 committia, erkani
+masterista 63c865c:ssä) on yhdistetty historiaa myöten työhaaraan `wp/dsp-yhdistys`
+(`dev/integraatio` 7fdc0cb + merge-commit). `firmware/src/core/dsp.h` on haaran versio
+(kanavien välinen pulssin omistajuus, sykli keskikohdasta keskikohtaan, todistajat,
+vikaantunut kanava, letku irti `kVentKpa`); kuvaus [firmware.md](firmware.md) §4.2.
+**Tämä ei ole "WP-2 valmis":** masterin S2-korjaus (paluuaallon tasanne, `kPlateau*`) ei ole
+omistajuusmallissa, ja siirto on kesken.
+
+**Tunnettu punainen välitila** (kaikki samasta syystä: ei S2:n paluuaaltokorjausta):
+- `test_dsp`: `test_return_wave_plateau_keeps_lock`
+- golden `sim_return_wave_h1` (`test_replay` + `tools/replay --expect`)
+- `test_integration`: `test_row10_saturation_flag_on_clipped_peaks`
+- `test_snapshot`: `test_cond_follows_status_hose_sensor_and_sat`
+
+Muut portit vihreinä: native 15 kokonaisuutta / 359 testiä (4 yllä olevaa kaatuu), golden-toistot
+3/4, GCC 8.4 13 headeria OK, Python 19 OK, `esp32dev_adc` kääntyy. `test_dsp`:ssä on haaran
+testit (56; masterin `test_hysteresis_sets_trigger_level` tulee haaran versiona) ja masterin
+SynthSignal-blip-testi rinnalla nimellä `test_throttle_blip_tracks_rpm_and_vacuum_wp2c`
+(assertit sellaisinaan, menee läpi).
+
+Mitattu 29.11.2026 (7fdc0cb → yhdistetty):
+
+| | 7fdc0cb | yhdistetty |
+|---|---|---|
+| `sizeof(Dsp)` (x86-64 ja xtensa) | 3408 t | 4900 t |
+| suurin pinokehys, xtensa GCC 8.4 `-Os` | 112 t (`rpm()`) | 128 t (`finishPulse`) |
+| sama `-fno-inline` | 112 t | 96 t |
+| ns/näyte natiivisti (g++ 15 `-O2`, 3 kanavaa; 850 / 850 xt 0,3 / 3000 xt 0,3 / 6000 rpm) | 123 / 118 / 139 / 146 | 105 / 113 / 142 / 178 |
+| `esp32dev_adc` RAM | 119 552 t (36,5 %) | 121 040 t (36,9 %), +1488 t |
+| `esp32dev_adc` flash | 919 149 t (70,1 %) | 920 593 t (70,2 %), +1444 t |
+
+Haaran oma väite "pino ≤ 112 t per funktio" ei pidä xtensa GCC 8.4:n `-Os`-käännöksellä
+(`finishPulse` 128 t inline-laajennusten kanssa); kehykset ovat silti pieniä.
+
+**Hyväksytyt poikkeamat** (haaran orkestroijan päätös, 1.11.2026): lista ja lukumäärät ovat
+`dsp.h`:n otsikossa ("Hyväksytyt harvinaiset poikkeukset" ja "Suunnittelurajat"). Tiivistelmä:
+yksittäisen syklin rpm-virhe nopeassa kaasun katkaisussa ≤ 10 % ja hetkellisen rpm-askeleen
+ylittävä sykli ≤ 17 %; alle 200 ms:n alipaineramppi voi maksaa ≤ 2 sykliä; heikko sylinteri
+≥ 4500 rpm:llä ja heikko kanava pikablipeissä voi menettää `has_pulse`n; xtalk 0,5:n
+blipeissä pidemmät välit; kaksi letkua irti (varatila) voi kirjata vääriä syklejä (tila on
+FaultHose); harvinaiset yhdistelmät (tauolliset tupla-/kolmoisblipit heikon sylinterin tai
+3 %:n jitterin kanssa, 100 ms:n nousun blipit, vika tuplablipin aikana); säätöarvomutantit
+rajoissa.
+
+Haaran mittaukset masterin DSP:hen verrattuna (MinGW-valjas, 29.11.2026): transientit
+paranevat (blip 0,15 s vs 0,55 s, rpm-pudotus 0,25 vs 0,5 s, alipaineaskel ristivuodolla
+1,0 vs 3,0 jaksoa); S16-otoksessa haara ei monista rpm:ää missään (master 1500 rpm, xtalk 0,3,
+peak 20/60: 2,5–2,8 × tosi), mutta ei lukitu leikkautumattomalla paluuaallolla (peak > 0,
+base −30/−55) 900–1500 rpm:ssä eikä 3000 rpm:n peak 60 -soluissa. Joutokäynnin rpm-virhe
+600/850 rpm 0,061/0,073 % (master 0,026/0,034 %), raja 1 %.
+
+Seuraavaksi: S2:n paluuaaltokorjaus omistajuusmalliin (laukaisu/keskikohta tasanteen
+yli), jolloin neljä punaista vihertyy; sen jälkeen S16 uudelleen ja vasta sitten
+`dev/integraatio`on. Vanhan mallin kuolleita viittauksia on vielä
+[ideat.md](ideat.md):n WP-2-kohdassa ja [yoajo/paketit/S16-*.md](yoajo/paketit/):ssä.
+
 ## Oraakkelit
 
 ```sh
@@ -142,7 +200,8 @@ DSP EngineSim-penkissä (16 siementä, ennen → nyt): rpm-pudotus 3000 → 850 
    + peak 60 600–900 rpm:ssä ei anna rpm:ää lainkaan. Vika on vanha (S2 ei muuta sitä).
    Tasauskanavista ei ole tietoa (D6, SE-letkut puristetaan kiinni, D16), joten ensimmäinen
    moottorinauhoitus ratkaisee, onko tämä todellinen. Yöpaketti S16. S2 korjasi pelkän
-   paluuaallon (Valmiit-taulukko).
+   paluuaallon (Valmiit-taulukko). Yhdistetty omistajuusmalli (29.11.2026) ei monista rpm:ää
+   tässä otoksessa, mutta ei lukitu leikkautumattomalla paluuaallolla (ks. Yhdistäminen yllä).
 7. **ESPAsyncWebServer:** `_onDisconnect`in kilpatilanne on auki myös kirjaston mainissa
    (26.10.2026). Aiempi kahden rivin ehdotus (`_lockmq` `_onDisconnect`issa) on R13:n mukaan
    vajaa: lukko on vapautettava ennen `_handleDisconnect`ia, ja `connected()` lukee `_client`in

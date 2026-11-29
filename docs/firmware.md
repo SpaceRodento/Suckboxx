@@ -150,41 +150,75 @@ class Dsp {
 }
 ```
 
-- Syklintunnistus alipäästösuodatetusta signaalista (`lp_cutoff_hz`, resonanssi pois),
-  hystereesi `max(hyst_min_kpa, hyst_frac × A)` suhteellisena laukaisuna edellisestä
-  huipusta (A = pulssin amplitudi; lukittuna min(nousu, lasku), jotta painehyppy ei paisuta
-  sitä). Amplitudiportti `3 × hyst_min_kpa × |H(f_sykli)|` + jaksonpituuden johdonmukaisuus.
-  Sykli kirjataan vasta, kun sen päättänyt pulssi on nähty pohjaan asti (~10–35 ms
-  syklirajan jälkeen). Yksi sykli = yksi imupulssi = 2 kierrosta,
-  **rpm = 120 / T**.
-- `mean_kpa` (D1) lasketaan **kalibroiduista suodattamattomista** näytteistä täsmälleen yhden
-  syklin yli (resonanssi keskiarvoistuu pois kokonaisessa syklissä), sitten keskiarvo
-  `avg_cycles` viimeisimmän syklin yli. `min_kpa`/`p2p_kpa` suodatetusta signaalista;
-  `p2p_kpa` on pulssin nousu (lukittuna min(nousu, lasku)), tasaisessa käynnissä sama kuin
-  ikkunan p2p.
-- `xtalk` 0,3:een asti ei saa kolminkertaistaa rpm:ää (vuotopulssit ovat pienempiä).
-- Kaasun muutokset (WP-2c, 30.10.2026): lukitus puretaan kahden peräkkäisen vanhenemisen
-  jälkeen (`kMaxStaleRolls`, rpm-pudotus yli 1,8-kertaisesti), ja viitteestä poikkeava jakso,
-  joka toistaa edellisen raja-raja-välin, on uusi viite (kaasun lisäys). Odotetun rajan
-  puuttuessa Schmittin amplitudi lasketaan kuluvasta segmentistä (kutistuva pulssi), ja
-  vahvistuksen askeltarkistus ohitetaan, kun jakso jatkaa kiihdytyksen tai hidastuksen
-  trendiä. Hiljaisuudesta herääminen (käynnistys) aloittaa suotimen asettumisen alusta.
-  Mitattu EngineSimillä: rpm-pudotus ja kaasun katkaisu ≤ 0,55 s ilman syklejä, blippaus
-  850 → 3000 rpm ≤ 0,65 s, käynnistys 6000 rpm:iin 147 ms (`test_integration`: `test_wp2c_*`).
-- Paluuaallon tasanne (S2, 31.10.2026): positiivinen paluuaalto (H1) heti imupulssin jälkeen
-  jättää syklin keskelle tasanteen. Kun paluuaalto on ~1,5–2,2 × pulssi, tasanne osuu
-  laukaisutasolle (0,65 × A huipusta), ja raja hyppi imupulssin ja paluuaallon laskun
-  välillä (rpm-hajonta 15–44 %, rivi 2). Jos edellisellä välillä signaali viipyi ≥ 30 %
-  välistä laukaisutason ±0,12 × A -kaistalla, laukaisu siirretään tasanteen ja pohjan
-  puoliväliin (`kPlateau*`, omat ehdotukset). Ilman paluuaaltoa toiminta ei muutu.
-  Golden: `sim_return_wave_h1` (900 rpm, base −30, peak 40, leikkautuu); `test_dsp`:
-  `test_return_wave_plateau_keeps_lock`.
+Malli (29.11.2026 alkaen): kanavien välinen **pulssin omistajuus**, sykli oman pulssin
+keskikohdasta seuraavaan. Toteutettu haarassa `arkisto/2026-11-01-wp2-omistajuus`
+(31.10.–1.11.2026) ja yhdistetty masterin WP-2c/S2-linjan päälle 29.11.2026. Mitatut rajat ja
+hyväksytyt poikkeamat ovat `dsp.h`:n otsikossa (tiivistelmä ja poikkeamalista:
+[jatko.md](jatko.md)).
+
+Valinnainen testikoukku: jos `SBX_DSP_CYCLE_HOOK(ch, period, end_int, end_frac)` on määritelty
+ennen otsaketta, `recordCycle` raportoi jokaisen **hyväksytyn** syklin (native-testien tiukka
+mittari; hylätyt ehdokkaat eivät näy koukulle). Ilman sitä ei koodia eikä tilaa.
+`sizeof(Dsp)` = 4900 t (7fdc0cb:n raja-raja-malli 3408 t), suurin pinokehys xtensa GCC 8.4
+`-Os`:llä 128 t (`finishPulse`, mitattu 29.11.2026), ei kekoa.
+
+- **`push()` toimii kanavien yli:** ensin kaikki kolme kanavaa suodatetaan (4. kertaluvun
+  Butterworth-LP, `lp_cutoff_hz`), sitten tunnistus. Suodatettu signaali kertoo vain, missä
+  pulssit ovat; pulssiehdokas tulee suhteellisesta Schmitt-laukaisusta (hystereesi
+  `max(hyst_min_kpa, hyst_frac × A)`, amplitudiportti `3 × hyst_min_kpa × |H(f)|`).
+- **Pulssin omistajuus:** ehdokas on oma vain, jos sen pudotus on ≥ 25 % (`kOwnMargin`)
+  suurempi kuin minkään muun elävän kanavan samanaikainen pudotus. Vuotopulssi (xtalk) ei
+  koskaan ole syklin raja. Vertailu tehdään aina, lukituksesta riippumatta (käynnistyksessä ei
+  voi lukittua vuotojen rytmiin). Suunnitteluraja xtalk ≤ 0,5.
+- **Sykli = oman pulssin keskikohdasta seuraavaan** (keskikohta = laskevan ja nousevan reunan
+  puoliväli tasolla pohja + 0,3 × syvyys). Jakso ja **rpm = 120 / T** tulevat keskikohdista.
+  Yksi sykli = yksi imupulssi = 2 kierrosta. Muiden kanavien omien pulssien on osuttava
+  syklissä opittuihin paikkoihin (1/3 ja 2/3; sytytysjärjestys ja letkujen kytkentä opitaan,
+  unohdetaan kun mikään kanava ei pulssi). Haku vaatii kolme samankokoista omaa pulssia. Jos
+  muita eläviä kanavia ei ole (kaksi letkua irti), varatila: samankokoiset pulssit ja jakso
+  ±10 % edellisestä.
+- **Vikaantunut kanava** (mV ulkona tai letku irti = suodatettu taso yli −`kVentKpa` (12 kPa)
+  ja yli `kVentKpa` muita korkeammalla) on heti kuollut: ei omia pulsseja, ei todistaja, ei
+  vertailukanava. Palattuaan se asettuu 64 näytettä (`kRing`) kuten käynnistyksessä;
+  takaisinkytkennän tasoaskel ei ole pulssi. `sensor_fault`-lippu nousee edelleen vasta
+  `fault_hold_s`:n jälkeen.
+- `mean_kpa` (D1) lasketaan **kalibroiduista suodattamattomista** näytteistä täsmälleen syklin
+  yli (keskikohdasta keskikohtaan; resonanssi keskiarvoistuu pois kokonaisessa syklissä),
+  sitten `avg_cycles` viimeisimmän syklin yli (Σ integraali / Σ jakso). Jos jakso hyppää yli
+  1,5- tai alle 0,55-kertaiseksi, näytön keskiarvo alkaa alusta ja hypännyt sykli jätetään
+  pois (näyttö pysyy yhden syklin ajan edellisissä arvoissa). `min_kpa` suodatetusta
+  signaalista; `p2p_kpa` on pulssin nousu (lukittuna min(nousu, syvyys)), joten alipaineen
+  askel ei paisuta sitä.
+- **Viive:** sykli kirjataan ~15–20 ms imun keskikohdan jälkeen; uusi kierrosluku näkyy noin
+  yhden uuden jakson päästä. `has_pulse` ei putoa rpm-pudotuksissa, blipeissä eikä alipaineen
+  muutoksissa (mitatut rajat ja poikkeukset: `dsp.h`:n otsikko ja [jatko.md](jatko.md)).
+- **Letkujen viive-ero** on pidettävä selvästi alle 0,1 × jakso (R1: samat letkut ±2 cm).
+- Kaasun muutokset (WP-2c, 30.10.2026) toteutettiin vanhassa raja-raja-mallissa (lukituksen
+  purku kahden vanhenemisen jälkeen, uudelleenreferointi, kutistuvan pulssin amplitudi,
+  trendin mukainen vahvistus, hiljaisuudesta herääminen). Omistajuusmalli korvaa nämä
+  mekanismit (todistajat eivät tarvitse viitejaksoa); vanhan mallin vakioita ei ole
+  yhdistetyssä `dsp.h`:ssa. WP-2c:n vaatimukset ovat testeinä ennallaan (`test_integration`:
+  `test_wp2c_*`, `test_dsp`: `test_throttle_blip_tracks_rpm_and_vacuum_wp2c`).
+- **Siirretään omistajuusmalliin (kesken, 29.11.2026):** paluuaallon tasanne (S2,
+  31.10.2026). Positiivinen paluuaalto (H1) heti imupulssin jälkeen jättää syklin keskelle
+  tasanteen. Kun paluuaalto on ~1,5–2,2 × pulssi, tasanne osuu laukaisutasolle (0,65 × A
+  huipusta), ja raja hyppi imupulssin ja paluuaallon laskun välillä (rpm-hajonta 15–44 %,
+  rivi 2). Vanhassa mallissa (7fdc0cb) laukaisu siirrettiin tasanteen ja pohjan puoliväliin,
+  jos edellisellä välillä signaali viipyi ≥ 30 % välistä laukaisutason ±0,12 × A -kaistalla
+  (viisi `kPlateau*`-vakiota, omat ehdotukset). Yhdistetyssä `dsp.h`:ssa tätä korjausta ei
+  ole; omistajuusmalli ei lukitu leikkautumattomalla paluuaallolla (peak > 0, base −30/−55)
+  900–1500 rpm:ssä eikä 3000 rpm:n peak 60 -soluissa. Punaisina siihen asti: golden
+  `sim_return_wave_h1` (900 rpm, base −30, peak 40, leikkautuu); `test_dsp`:
+  `test_return_wave_plateau_keeps_lock`; `test_integration`:
+  `test_row10_saturation_flag_on_clipped_peaks`; `test_snapshot`:
+  `test_cond_follows_status_hose_sensor_and_sat`.
 - `sensor_fault`: mV ulkona `[fault_lo_mv, fault_hi_mv]` yhtäjaksoisesti `fault_hold_s`.
   Oletukset 150 / 2950 mV (D15, 31.10.2026): mitatun ADC-ikkunan (eFuse 142–3150 mV) sisällä
   ja anturin laillisen alueen (200–2700 mV ±50 mV, rauta.md §1.2, §1.4) ulkopuolella.
   `saturated`: `mv ≥ sat_mv` havaittu viimeisen 1 s aikana.
 - `RpmEstimate`: kanavien rpm:ien mediaani; `sd_rpm`/`cv` viimeisten `rpm_hist` jakson yli.
-- Laskentabudjetti: `push()` O(1) per näyte (sykliraja saa olla O(avg_cycles)).
+- Laskentabudjetti: `push()` O(1) per näyte (kaikki silmukat ≤ 64 ja kerran pulssia kohden;
+  sykliraja O(avg_cycles + rpm_hist)).
 
 ### 4.3 `calibration.h` (WP-3)
 

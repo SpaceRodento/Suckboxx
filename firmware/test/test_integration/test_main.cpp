@@ -14,7 +14,10 @@
 //
 // Aiemmin tiedetyt punaiset (rivit 5, 6, 9, 10) korjattiin WP-2c:ssä (dsp.h)
 // ja statuksen pitoajoilla (status.h kHoseHoldS, kSatHoldS, rivin 5
-// yhteismuotoinen muutos).
+// yhteismuotoinen muutos). 29.11.2026 dsp.h vaihtui yhdistämisessä
+// omistajuusmalliin (docs/firmware.md §4.2), jossa WP-2c:n DSP-mekanismeja
+// (lukituksen purku, hiljaisuudesta herääminen) ei ole; alla olevat
+// "Korjattu (WP-2c)" -kommentit kuvaavat, miksi vika aikanaan syntyi.
 
 #include <unity.h>
 
@@ -512,7 +515,8 @@ void test_row5_common_mode_step_no_wrong_advice() {
   // kanavilla sama): totuus pysyy synkronoituna, joten väärä tuomio olisi
   // väärä säätöneuvo ("sulje läppää"), vaikka mitään ei pidä kääntää. Sallittu
   // on vihreä tai "odota". Rivi 5: yhteismuotoinen liike ei saa näkyä Δ:ssä.
-  // Korjattu (WP-2c): kanavien 8 syklin liukuvat keskiarvot päivittyvät 1/3
+  // Korjattu (WP-2c, korjaus status.h:ssa, ei DSP:ssä; pätee myös
+  // omistajuusmallissa): kanavien 8 syklin liukuvat keskiarvot päivittyvät 1/3
   // syklin välein eri aikaan, joten X kPa:n muutos näkyi hetkellisenä
   // spreadinä ~X / avg_cycles (20 kPa -> 1,7-2,5 kPa) avg_cycles syklin ajan.
   // status.h näyttää nyt "odota", kun alipaine muuttuu kaikissa kanavissa
@@ -698,7 +702,9 @@ void test_row8_all_hoses_off_is_no_signal_and_rezeroes() {
 // ---------------------------------------------------------------------------
 
 // Rivi 9 ei odota vakautta (piilotus on turvallinen suunta), joten viive =
-// DSP:n lukitus (dsp.h: <= 3,5 sykliä + 37,5 ms) + rpm-hajonnan historia
+// DSP:n lukitus (WP-2c:n dsp.h: <= 3,5 sykliä + 37,5 ms; 29.11.2026 alkaen
+// omistajuusmallin dsp.h:n otsikko: <= 3,5 sykliä + 40 ms, 3000 rpm 3,9
+// sykliä, liitos käyvään 6000 rpm:ssä 110 ms) + rpm-hajonnan historia
 // (rpm_hist / 2 = 8 jaksoa) + kaksi tickiä.
 float row9Latency(float rpm) {
   const float period = 120.0f / rpm;
@@ -746,8 +752,9 @@ void test_row9_full_throttle_start_locks_within_dsp_spec() {
   // suodatettuna vain ~2,3 kPa. Odotus on sama DSP:n lukitusaika kuin yllä.
   // Korjattu (WP-2c): askeleen jälkeinen suotimen soiminen piti haun
   // kynnyksen pienen suodatetun pulssin ulottumattomissa (yksi kanava
-  // lukittui ~0,9 s:ssa). dsp.h käynnistää asettumisen uudelleen, kun
-  // signaali herää hiljaisuudesta.
+  // lukittui ~0,9 s:ssa). WP-2c:n dsp.h käynnisti asettumisen uudelleen, kun
+  // signaali heräsi hiljaisuudesta. 29.11.2026 yhdistetyssä omistajuusmallissa
+  // tätä uudelleenkäynnistystä ei ole; vaatimus (sama lukitusaika) on ennallaan.
   Bench b;
   SimParams s;
   s.rpm = 6000.0f;
