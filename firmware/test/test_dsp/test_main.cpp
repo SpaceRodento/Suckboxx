@@ -3361,6 +3361,62 @@ void test_return_wave_plateau_keeps_lock() {
   }
 }
 
+void test_return_wave_with_crosstalk_locks_on_intake() {
+  // Paluuaalto omistajuusmallissa (29.11.2026). Positiivinen paluuaalto heti
+  // imun jälkeen tekee kaksi ansaa (dsp.h isOwn, kVentKpa):
+  //  - edeltävän sylinterin aallon lasku osuu oman imun alkuun, ja pelkkä
+  //    pudotusvertailu hylkäsi jokaisen oman pulssin (base -30, peak 40: ei
+  //    lukitusta 600-1500 rpm:ssä, 7a762cc);
+  //  - oman aallon lasku ja seuraavan sylinterin imun vuoto tekevät
+  //    "valepulssin", jonka pudotus on oma; ristivuodolla se kelpasi, ja
+  //    kanava kirjasi kaksi pulssia syklissä tai lukittui aallon laskuun.
+  // Lisäksi aallon huippu (base -30, peak 40: 0 kPa) näytti irrotetulta
+  // letkulta joka syklissä. Tiukka tarkistus (strictCheck: merkit saman
+  // sylinterin peräkkäisissä imuissa) - lukitus aallon laskuun antaisi
+  // oikean rpm:n mutta väärän merkin. Tapaukset: S2:n tasanne (900, base
+  // -30, peak 40) ja kartoituksen solut, joissa master antoi väärän rpm:n
+  // (1200 / 0,3 / 40 / -30: rpm_too_high 3 x; 900 / 0,5 / 60 / -30: vihreä
+  // 3 x rpm:llä, docs/dsp-kartoitus.md) sekä 900 / 0,3 / 35 / -55, 1500 /
+  // 0,3 / 20 / -30 ja 3000 / 0 / 60 / -30 (haara ei lukittunut).
+  struct Case {
+    float rpm, xt, peak, base;
+  };
+  const Case cases[] = {{900.0f, 0.0f, 40.0f, -30.0f},  {900.0f, 0.3f, 35.0f, -55.0f},
+                        {900.0f, 0.5f, 60.0f, -30.0f},  {1200.0f, 0.3f, 40.0f, -30.0f},
+                        {1500.0f, 0.3f, 20.0f, -30.0f}, {3000.0f, 0.0f, 60.0f, -30.0f}};
+  SimRun worst;
+  for (const Case& k : cases) {
+    SimRun cw;
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+      sbx::SimParams p;
+      p.rpm = k.rpm;
+      p.xtalk = k.xt;
+      p.peak_kpa = k.peak;
+      p.base_kpa = k.base;
+      p.seed = seed;
+      SimOpts o;
+      o.watch_from = 3000;  // lukitus 900 rpm:llä ~1,4 s
+      o.t0 = o.t_end = 4000;
+      o.check_from = 4000;
+      o.total = 7000;
+      const SimRun r = runSim(p, o, [](long, sbx::SimParams&) { return false; });
+      worstOf(cw, r);
+    }
+    msg("paluuaalto %.0f rpm, xtalk %.1f, peak %.0f, base %.0f: väärät %.0f, kanavan rpm-virhe %.3f %%, rpm / tosi %.3f",
+        static_cast<double>(k.rpm), static_cast<double>(k.xt), static_cast<double>(k.peak),
+        static_cast<double>(k.base), static_cast<double>(cw.wrong), static_cast<double>(cw.ch_rpm_err * 100.0f),
+        static_cast<double>(cw.rpm_ratio));
+    // Tehtävänanto 29.11.2026: 0 väärää sykliä (strictCheck).
+    TEST_ASSERT_EQUAL_INT(0, cw.wrong);
+    // Rivi 3 (S2:n valmis-ehto): kaikki kanavat pysyvät lukittuina 3 s:sta.
+    TEST_ASSERT_FALSE_MESSAGE(cw.dropped, "has_pulse puuttui t >= 3 s");
+    // Rivi 3: rpm-tarkkuus 1 % toteutuneisiin jaksoihin (test_row3_idle_synced).
+    TEST_ASSERT_LESS_THAN_FLOAT(0.01f, cw.ch_rpm_err);
+    worstOf(worst, cw);
+  }
+  TEST_ASSERT_TRUE(worst.finite);
+}
+
 // --- kohinalattia ------------------------------------------------------------------
 
 void test_displayed_mean_noise_floor_at_idle() {
@@ -3481,6 +3537,7 @@ int main() {
   RUN_TEST(test_rpm_median_with_hose_off_and_validity);
   RUN_TEST(test_missed_pulse_does_not_halve_rpm);
   RUN_TEST(test_return_wave_plateau_keeps_lock);
+  RUN_TEST(test_return_wave_with_crosstalk_locks_on_intake);
   RUN_TEST(test_displayed_mean_noise_floor_at_idle);
   RUN_TEST(test_nan_sample_does_not_poison_state);
   return UNITY_END();
