@@ -47,6 +47,10 @@ sys.path.insert(0, HERE)
 import mock_server as ms  # noqa: E402
 
 REPLAY = os.path.join(ROOT, "tools", "replay", "build", "replay")
+# Windowsissa sama build-kansio voi sisältää myös WSL:n käännöksen (ELF ilman
+# päätettä), jota CreateProcess ei osaa ajaa: käytä silloin replay.exe:tä.
+if os.name == "nt" and os.path.exists(REPLAY + ".exe"):
+    REPLAY += ".exe"
 
 # Siirtymähetken toleranssi. Päättäjä: S4-paketin teksti ("esim. ±0,25 s",
 # docs/yoajo/paketit/S4-mock-aikajanapariteetti.md); arvo on paketin ehdotus, ei

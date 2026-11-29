@@ -1065,7 +1065,7 @@ void fnvRun(EngineSim& s, int n) {
 
 // Pysyttävä totena (S5-paketti: "vanhat siemenet tuottavat samat näytteet, kun
 // piikit ovat pois"): näytevirran FNV-1a-tiivisteet on laskettu S5:tä
-// edeltävällä engine_sim.h:lla (6811c1b, 29.11.2026, g++ 15.2 MSYS2 -O1).
+// edeltävällä engine_sim.h:lla (6811c1b, 29.11.2026, g++ 15.2 MSYS2 ja glibc).
 // Kiinnitys on mitattu arvo, ei päätös: se kertoo, että virta ei siirtynyt.
 // Jos tämä kaatuu, ensin: muuttuiko PRNG:n kulutus tai laskujärjestys? Jos
 // kaatuu vain uudella alustalla, libm:n sinf/expf eroaa ulpin verran - tarkista
@@ -1075,13 +1075,23 @@ void test_old_seeds_reproduce_pre_s5_stream() {
   struct Case {
     int cfg;
     uint32_t seed;
-    uint64_t hash;
+    uint64_t hash;        // MinGW / MSYS2 (g++ 15.2)
+    uint64_t hash_glibc;  // WSL Ubuntu glibc (g++ 15.2, sama -O1 ja -O2)
   };
+  // libm:n sinf/expf eroaa alustojen välillä ulpin verran, ja se muuttaa 3/10
+  // tiivisteestä. Molemmat sarakkeet on laskettu 6811c1b:n (S5:tä edeltävän)
+  // engine_sim.h:n kanssa samalla tiivistysvaljaalla (29.11.2026).
   const Case cases[] = {
-      {0, 1, 0xde06c93c00836bdfull}, {0, 7, 0x81610bc50052802bull}, {2, 1, 0x8d03c7b1ccc9b5d5ull},
-      {2, 7, 0xed1e7f8177689e32ull}, {3, 1, 0x23058b6f93bece5dull}, {3, 7, 0xc0c2a7d5e3bc2bfcull},
-      {4, 1, 0x0bfc36d1e8ee0472ull}, {4, 7, 0x21e63305430e8ccfull}, {9, 1, 0x94b38b701242fd71ull},
-      {9, 7, 0xa0d67dbf033e087cull}};
+      {0, 1, 0xde06c93c00836bdfull, 0xde06c93c00836bdfull},
+      {0, 7, 0x81610bc50052802bull, 0xf3a9cbfe09a7950eull},
+      {2, 1, 0x8d03c7b1ccc9b5d5ull, 0x8d03c7b1ccc9b5d5ull},
+      {2, 7, 0xed1e7f8177689e32ull, 0xed1e7f8177689e32ull},
+      {3, 1, 0x23058b6f93bece5dull, 0x23058b6f93bece5dull},
+      {3, 7, 0xc0c2a7d5e3bc2bfcull, 0xc54aac173d4b2b32ull},
+      {4, 1, 0x0bfc36d1e8ee0472ull, 0x0bfc36d1e8ee0472ull},
+      {4, 7, 0x21e63305430e8ccfull, 0x21e63305430e8ccfull},
+      {9, 1, 0x94b38b701242fd71ull, 0x94b38b701242fd71ull},
+      {9, 7, 0xa0d67dbf033e087cull, 0x0b1b63e749489074ull}};
   const SensorParams sp;
   for (const Case& k : cases) {
     SimParams p;
@@ -1124,11 +1134,16 @@ void test_old_seeds_reproduce_pre_s5_stream() {
       s.reset();
       fnvRun(s, 5000);
     }
-    if (g_fnv != k.hash) {
+#if defined(__GLIBC__)
+    const uint64_t want = k.hash_glibc;
+#else
+    const uint64_t want = k.hash;
+#endif
+    if (g_fnv != want) {
       char m[96];
       std::snprintf(m, sizeof(m), "cfg %d seed %u: tiiviste %016llx, ennen S5:tä %016llx", k.cfg,
                     static_cast<unsigned>(k.seed), static_cast<unsigned long long>(g_fnv),
-                    static_cast<unsigned long long>(k.hash));
+                    static_cast<unsigned long long>(want));
       TEST_FAIL_MESSAGE(m);
     }
   }
