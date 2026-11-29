@@ -159,17 +159,21 @@ hyväksytyt poikkeamat ovat `dsp.h`:n otsikossa (tiivistelmä ja poikkeamalista:
 Valinnainen testikoukku: jos `SBX_DSP_CYCLE_HOOK(ch, period, end_int, end_frac)` on määritelty
 ennen otsaketta, `recordCycle` raportoi jokaisen **hyväksytyn** syklin (native-testien tiukka
 mittari; hylätyt ehdokkaat eivät näy koukulle). Ilman sitä ei koodia eikä tilaa.
-`sizeof(Dsp)` = 4900 t (7fdc0cb:n raja-raja-malli 3408 t), suurin pinokehys xtensa GCC 8.4
-`-Os`:llä 128 t (`finishPulse`, mitattu 29.11.2026), ei kekoa.
+`sizeof(Dsp)` = 4924 t (natiivi, 29.11.2026 paluuaaltokorjauksen jälkeen; ennen 4900 t,
+7fdc0cb:n raja-raja-malli 3408 t), suurin pinokehys xtensa GCC 8.4 `-Os`:llä 128 t
+(`finishPulse`, mitattu ennen paluuaaltokorjausta; `isOwn` kasvoi kahdella floatilla, ei
+mitattu uudelleen), ei kekoa.
 
 - **`push()` toimii kanavien yli:** ensin kaikki kolme kanavaa suodatetaan (4. kertaluvun
   Butterworth-LP, `lp_cutoff_hz`), sitten tunnistus. Suodatettu signaali kertoo vain, missä
   pulssit ovat; pulssiehdokas tulee suhteellisesta Schmitt-laukaisusta (hystereesi
   `max(hyst_min_kpa, hyst_frac × A)`, amplitudiportti `3 × hyst_min_kpa × |H(f)|`).
-- **Pulssin omistajuus:** ehdokas on oma vain, jos sen pudotus on ≥ 25 % (`kOwnMargin`)
-  suurempi kuin minkään muun elävän kanavan samanaikainen pudotus. Vuotopulssi (xtalk) ei
-  koskaan ole syklin raja. Vertailu tehdään aina, lukituksesta riippumatta (käynnistyksessä ei
-  voi lukittua vuotojen rytmiin). Suunnitteluraja xtalk ≤ 0,5.
+- **Pulssin omistajuus:** ehdokas on kuoppa, jolla on pudotus (huipusta keskikohtaan) ja
+  nousu (keskikohdasta nykyhetkeen). Se on oma vain, jos jokaisen muun elävän kanavan
+  samanaikainen pudotus TAI nousu on ≥ 25 % (`kOwnMargin`) omaa pienempi, eikä mikään muu
+  pudonnut kanava nouse ≥ 2 × (`kLeakRise`) omaa enemmän (vuodon omistaja). Vuotopulssi
+  (xtalk) ei koskaan ole syklin raja. Vertailu tehdään aina, lukituksesta riippumatta
+  (käynnistyksessä ei voi lukittua vuotojen rytmiin). Suunnitteluraja xtalk ≤ 0,5.
 - **Sykli = oman pulssin keskikohdasta seuraavaan** (keskikohta = laskevan ja nousevan reunan
   puoliväli tasolla pohja + 0,3 × syvyys). Jakso ja **rpm = 120 / T** tulevat keskikohdista.
   Yksi sykli = yksi imupulssi = 2 kierrosta. Muiden kanavien omien pulssien on osuttava
@@ -177,8 +181,9 @@ mittari; hylätyt ehdokkaat eivät näy koukulle). Ilman sitä ei koodia eikä t
   unohdetaan kun mikään kanava ei pulssi). Haku vaatii kolme samankokoista omaa pulssia. Jos
   muita eläviä kanavia ei ole (kaksi letkua irti), varatila: samankokoiset pulssit ja jakso
   ±10 % edellisestä.
-- **Vikaantunut kanava** (mV ulkona tai letku irti = suodatettu taso yli −`kVentKpa` (12 kPa)
-  ja yli `kVentKpa` muita korkeammalla) on heti kuollut: ei omia pulsseja, ei todistaja, ei
+- **Vikaantunut kanava** (mV ulkona tai letku irti = kalibroitu näyte yli −`kVentKpa` (12
+  kPa) ja yli `kVentKpa` muita korkeammalla, myös muiden kanavien kahden viimeisimmän oman
+  pulssivälin suurimman näytteen yläpuolella) on heti kuollut: ei omia pulsseja, ei todistaja, ei
   vertailukanava. Palattuaan se asettuu 64 näytettä (`kRing`) kuten käynnistyksessä;
   takaisinkytkennän tasoaskel ei ole pulssi. `sensor_fault`-lippu nousee edelleen vasta
   `fault_hold_s`:n jälkeen.
@@ -199,19 +204,29 @@ mittari; hylätyt ehdokkaat eivät näy koukulle). Ilman sitä ei koodia eikä t
   mekanismit (todistajat eivät tarvitse viitejaksoa); vanhan mallin vakioita ei ole
   yhdistetyssä `dsp.h`:ssa. WP-2c:n vaatimukset ovat testeinä ennallaan (`test_integration`:
   `test_wp2c_*`, `test_dsp`: `test_throttle_blip_tracks_rpm_and_vacuum_wp2c`).
-- **Siirretään omistajuusmalliin (kesken, 29.11.2026):** paluuaallon tasanne (S2,
-  31.10.2026). Positiivinen paluuaalto (H1) heti imupulssin jälkeen jättää syklin keskelle
-  tasanteen. Kun paluuaalto on ~1,5–2,2 × pulssi, tasanne osuu laukaisutasolle (0,65 × A
-  huipusta), ja raja hyppi imupulssin ja paluuaallon laskun välillä (rpm-hajonta 15–44 %,
-  rivi 2). Vanhassa mallissa (7fdc0cb) laukaisu siirrettiin tasanteen ja pohjan puoliväliin,
-  jos edellisellä välillä signaali viipyi ≥ 30 % välistä laukaisutason ±0,12 × A -kaistalla
-  (viisi `kPlateau*`-vakiota, omat ehdotukset). Yhdistetyssä `dsp.h`:ssa tätä korjausta ei
-  ole; omistajuusmalli ei lukitu leikkautumattomalla paluuaallolla (peak > 0, base −30/−55)
-  900–1500 rpm:ssä eikä 3000 rpm:n peak 60 -soluissa. Punaisina siihen asti: golden
-  `sim_return_wave_h1` (900 rpm, base −30, peak 40, leikkautuu); `test_dsp`:
-  `test_return_wave_plateau_keeps_lock`; `test_integration`:
-  `test_row10_saturation_flag_on_clipped_peaks`; `test_snapshot`:
-  `test_cond_follows_status_hose_sensor_and_sat`.
+- **Paluuaalto omistajuusmallissa (29.11.2026, S2:n vaatimus):** positiivinen paluuaalto
+  (H1) heti imupulssin jälkeen. Vanhassa mallissa (7fdc0cb) ongelma oli raja-raja-Schmittin
+  tasanne (viisi `kPlateau*`-vakiota); niitä ei siirretty. Omistajuusmallissa juurisyitä oli
+  kaksi (diagnoosi instrumentoidulla kopiolla):
+  1. *Letku irti -testi:* aallon huippu käy ilmanpaineessa (base −30, peak 40: leikkautuu
+     0 kPa:han) ja on yli `kVentKpa` muiden yläpuolella, joten kanava tulkittiin irrotetuksi
+     joka syklissä ja D1-ketju katkesi. Nyt vaaditaan myös, että kanava on muiden kanavien
+     viimeaikaisen huipun (`top_now`/`top_prev`: suurin näyte kahdelta viimeisimmältä
+     omien pulssien väliltä) yläpuolella: jokainen sylinteri käy vuorollaan aallon huipulla.
+     Testi tehdään kalibroidusta näytteestä, jotta irrotus tunnistuu ennen kuin suodatettu
+     nousu ehtii näyttää kuopan nousulta. Hinta: jos muiden paluuaalto käy 12 kPa:n päässä
+     ilmanpaineesta, irrotettua letkua ei tunnisteta DSP:ssä tasostaan (rivi 6 tulee silti
+     statuksen tasosta).
+  2. *Omistajuus:* edeltävän sylinterin aallon lasku osuu oman imun alkuun, joten pelkkä
+     pudotusvertailu antoi muulle kanavalle suuremman pudotuksen ja hylkäsi jokaisen oman
+     pulssin (900 / 0 / 40 / −30: 27,5 vs 18,5 kPa). Lisäksi oman aallon lasku ja seuraavan
+     sylinterin imun vuoto tekevät valepulssin, jonka pudotus on oma. Kuoppavertailu
+     (pudotus JA nousu) ja vuodon omistajan nousu (`kLeakRise`) ratkaisevat molemmat.
+  Kartoitus (`tools/dsp_sweep`, [dsp-kartoitus.md](dsp-kartoitus.md) §8): väärä tuomio 0 ja
+  väärä rpm 0 solua 288:sta; WP-2c-penkki haaran tasolla, S2-penkki masterin tasolla
+  (tasanne 8/8, joutokäynti 0/98 alle 16/16). Avoinna: 5 solua `base` −55 + `peak` 40–60 +
+  `xtalk` 0,3–0,5 sekä 3000 / 0 / 60 / −55, joissa master tai haara lukittui mutta uusi ei
+  (dsp-kartoitus.md §8).
 - `sensor_fault`: mV ulkona `[fault_lo_mv, fault_hi_mv]` yhtäjaksoisesti `fault_hold_s`.
   Oletukset 150 / 2950 mV (D15, 31.10.2026): mitatun ADC-ikkunan (eFuse 142–3150 mV) sisällä
   ja anturin laillisen alueen (200–2700 mV ±50 mV, rauta.md §1.2, §1.4) ulkopuolella.

@@ -47,7 +47,8 @@ kestää MinGW:llä ~9 s, S2-penkki ~7 s ja WP-2c-penkki ~1 s.
 - **CI** (web-job, Python 3.14): käännös ASan/UBSanilla ja yhden solun savuajo.
   Lähtötasojen ajo ei ole CI:ssä.
 - **Lähtötason CSV:t** ovat hakemistossa `tools/dsp_sweep/lahtotaso/`
-  (`2026-11-29_{sweep,wp2c,s2}_{M,C}.csv`, MinGW g++ 15, `SAN=0`). Uuden DSP:n `diff`
+  (`2026-11-29_{sweep,wp2c,s2}_{M,C,N}.csv`, MinGW g++ 15, `SAN=0`; N = paluuaaltokorjaus,
+  §8). Uuden DSP:n `diff`
   ajetaan niitä vastaan. Toinen kääntäjä voi muuttaa liukulukujen viimeisiä bittejä ja sitä
   kautta yksittäisiä rajatapauksia. Vertailu on luotettavin, kun molemmat CSV:t on ajettu
   samalla koneella.
@@ -382,3 +383,110 @@ on 0/16 siementä. `peak` 0 ja 10 menevät läpi.
   SE-letkut puristetaan kiinni).
 - Uuden DSP-muutoksen hyväksyntä tällä työkalulla: `sweep` + `diff` vanhaa CSV:tä vastaan,
   `wp2c` ja `s2`. VT-solujen määrä ei saa kasvaa.
+
+## 8. Paluuaaltokorjaus omistajuusmallissa (N), 29.11.2026
+
+**N** = haaran `wp/dsp-tasanne` `dsp.h` (omistajuusmalli + paluuaaltokorjaus, commitit
+6b33480 ja otsikon mittaukset), blob `74022f228604`. CSV:t:
+`tools/dsp_sweep/lahtotaso/2026-11-29_{sweep,wp2c,s2}_N.csv`. Juurisyyt ja korjaus:
+[firmware.md](firmware.md) §4.2 ("Paluuaalto omistajuusmallissa") ja `dsp.h`:n `isOwn` ja
+`kVentKpa`.
+
+| | M | C | N |
+|---|---:|---:|---:|
+| väärä tuomio jossain siemenessä | **6** | 0 | **0** |
+| väärä rpm_too_high | 11 | 0 | 0 |
+| hiljaa väärä cv | 27 | 0 | 0 |
+| rpm väärä (> 5 %) jossain siemenessä | 28 | 0 | 0 |
+| lukitusosuus < 50 % | 24 | **113** | **9** |
+
+`diff`: M vs N 54 solua, C vs N 120 solua.
+
+### Ruudukko N
+dsp: `firmware/src/core/dsp.h (työpuu), blob 74022f228604`. Merkit kuten §4.
+
+| xtalk | peak | base -10 | base -30 | base -55 |
+|---:|---:|---|---|---|
+| 0.00 | 0 | `......` | `......` | `......` |
+| 0.00 | 20 | `......` | `......` | `......` |
+| 0.00 | 40 | `......` | `......` | `......` |
+| 0.00 | 60 | `......` | `......` | `.....-` |
+| 0.15 | 0 | `......` | `......` | `......` |
+| 0.15 | 20 | `......` | `......` | `......` |
+| 0.15 | 40 | `......` | `......` | `......` |
+| 0.15 | 60 | `......` | `......` | `......` |
+| 0.30 | 0 | `......` | `......` | `......` |
+| 0.30 | 20 | `......` | `......` | `......` |
+| 0.30 | 40 | `......` | `......` | `.-....` |
+| 0.30 | 60 | `......` | `......` | `.--...` |
+| 0.50 | 0 | `......` | `......` | `......` |
+| 0.50 | 20 | `......` | `......` | `......` |
+| 0.50 | 40 | `......` | `.-....` | `.-....` |
+| 0.50 | 60 | `......` | `......` | `.---..` |
+
+Merkkijonon paikat vasemmalta: rpm 600 900 1200 1500 2000 3000.
+
+### Hyväksyntäehto (tehtävänanto 29.11.2026) ja tila
+
+Ehto: väärä tuomio 0 kaikissa soluissa, ja lukittuneiden siementen määrä (lukitusosuus
+≥ 99 % ja rpm-virhe ≤ 5 %) ei laske yhdessäkään solussa, jossa M tai C lukittui, enintään
+yhden siemenen toleranssilla (toleranssi: toteuttaja, ehdotus).
+
+- Väärä tuomio: **0** (täyttyy).
+- Lukitus: **5 solua 288:sta ei täytä ehtoa** (M / C / N lukittuneita siemeniä 8:sta):
+
+| rpm | xtalk | peak | base | M | C | N | N:n lukitusosuus ka | syy (diagnoosi) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 900 | 0,3 | 40 | −55 | 8 | 0 | 0 | 0,28 | oma pulssi hylätään niukasti: edeltävän sylinterin aallon laskun jälkivärähtely + vuoto nostaa sen nousun 0,77 × omaksi (raja 0,75) |
+| 900 | 0,3 | 60 | −55 | 8 | 8 | 0 | 0,00 | Schmitt ei laukea omaan imuun (A sisältää aallon, laukaisu 0,65 × A > imun syvyys); ainoat ehdokkaat ovat aallon laskuja, joten C lukittui ilmeisesti niihin (oikea rpm; merkkiä ei tarkistettu tiukasti) |
+| 1200 | 0,3 | 60 | −55 | 8 | 8 | 0 | 0,00 | valepulssi (oma aallon lasku + seuraavan vuoto) kelpaa omaksi: kaksi pulssia syklissä, haku ei löydä kolmea samankokoista |
+| 1500 | 0,5 | 60 | −55 | 0 | 8 | 0 | 0,00 | sama tyyppi, xtalk 0,5 |
+| 3000 | 0 | 60 | −55 | 8 | 3 | 0 | 0,01 | oma nousu merkkitasolla vain ~2 kPa (suodin tasoittaa 5 ms:n aallon); edeltävän kanavan nousu laukaisee `kLeakRise`-säännön |
+
+Lisäksi N jää ilman lukitusta neljässä solussa, joissa M antoi väärän rpm:n (2,6–3,2 ×) eikä
+C lukittunut: 900 / 0,5 / 40 / −30, 900 / 0,5 / 40 / −55, 900 / 0,5 / 60 / −55 ja
+1200 / 0,5 / 60 / −55.
+
+Kaikki viisi ovat `base` −55 (aalto ei leikkaudu) ja `peak` 40–60 eli 2–3 × imun syvyys;
+neljässä viidestä ristivuoto on 0,3–0,5. Yhteinen syy: omistajuus päätetään merkkitasolla,
+kun oma pulssi on noussut vain ~0,3 × syvyys, joten nousuvertailu on herkkä aallon
+jälkivärähtelylle ja suotimen tasoitukselle. Ehdotus jatkoon (ei tehty): päätös myöhemmin,
+kun pulssi on noussut enemmän (viive +4–6 ms joutokäynnillä). Se muuttaa kirjausviivettä ja
+lukitusaikoja, joten se on oma muutoksensa.
+
+### Penkit
+
+WP-2c-penkki (16 siementä): N on jokaisessa rivissä täsmälleen sama kuin C (§5).
+
+| skenaario | sykliväli tick M / C / N (s) | sykliväli M / C / N (ms) | toipuminen M / C / N (s) |
+|---|---|---|---|
+| rpm-pudotus 3000 → 850 | 0,55 / 0,25 / 0,25 | 501 / 261 / 261 | 1,40 / 0,35 / 0,35 |
+| rpm-pudotus 2000 → 850 | 0,55 / 0,30 / 0,30 | 543 / 264 / 264 | 1,45 / 0,35 / 0,35 |
+| rpm-pudotus 1700 → 850 | 0,55 / 0,30 / 0,30 | 561 / 261 / 261 | 1,50 / 0,35 / 0,35 |
+| kaasun katkaisu | 0,55 / 0,35 / 0,35 | 522 / 303 / 303 | 1,45 / 0,35 / 0,35 |
+| blippaus 850 → 2000 | 0,60 / 0,15 / 0,15 | 582 / 145 / 145 | 2,25 / 1,45 / 1,45 |
+| blippaus 850 → 2500 | 0,55 / 0,25 / 0,25 | 545 / 242 / 242 | 2,35 / 1,85 / 1,85 |
+| blippaus 850 → 3000 | 0,65 / 0,25 / 0,25 | 642 / 230 / 230 | 2,50 / 2,10 / 2,10 |
+
+has_pulse ei pudonnut yhdessäkään (0/16 kaikilla). Käynnistys 6000 rpm: pulssit max
+147 / 114 / 114 ms, rpm voimassa max 275 / 240 / 240 ms. Joutokäynnille 850: pulssit
+514 / 467 / 467 ms. Joutokäynnin rpm-virhe nimellistä vasten: 600 rpm 0,288 / 0,287 / 0,287 %,
+850 rpm 0,268 / 0,267 / 0,267 %.
+
+S2-penkki: tasanne (base −30, peak 40, 900 rpm, 8 siementä) M 8/8 / C 0/8 / **N 8/8**
+(cv 0,9–1,1 %); joutokäynti 98 solua × 16 siementä, solut alle 16/16: M 0 / C 70 / **N 0**.
+
+### Muut mittaukset
+
+- **Joutokäynnin rpm-tarkkuus toteutuneisiin jaksoihin** (`test_accuracy_idle_to_3000_rpm`):
+  600 / 850 rpm 0,061 / 0,073 %, sama kuin C (M 0,026 / 0,034 %). Raja 1 % (rivi 3).
+- **ns/näyte** (MinGW g++ -O2, `Dsp::push` + `rpm()`, 60 s esigeneroitua dataa, paras
+  viidestä, kolmen ajon pienin; kone kuormitettu, hajonta ±30 %): C / N:
+  850 rpm 112 / 129, 850 rpm xtalk 0,3 102 / 177, 900 rpm peak 40 base −30 65 / 157
+  (C ei lukitu eikä kirjaa syklejä), 3000 rpm xtalk 0,3 peak 20 150 / 181, 6000 rpm
+  175 / 223. Lisäkulu tulee nousun silmukasta (`fallOf`, ≤ 64 näytettä kerran ehdokasta
+  kohden kanavaa kohden). ESP32:lla ei mitattu.
+- `test_dsp`:n mittausrivit (lukitusajat, välit, virheet) ovat C:n kanssa samat paitsi rpm
+  max xtalk 0,3:n alipaineaskeleessa ja -rampissa (1,007 → 1,009–1,010 ×).
+- `test_integration`: rivin 6 viive "letku takaisin → vihreä" 3,55 → 3,40 s ja "vanha
+  tuomio näkyi vielä" 1,00 → 0,85 s (letku irti tunnistetaan kalibroidusta näytteestä).

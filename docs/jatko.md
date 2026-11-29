@@ -24,7 +24,19 @@ vikaantunut kanava, letku irti `kVentKpa`); kuvaus [firmware.md](firmware.md) §
 **Tämä ei ole "WP-2 valmis":** masterin S2-korjaus (paluuaallon tasanne, `kPlateau*`) ei ole
 omistajuusmallissa, ja siirto on kesken.
 
-**Tunnettu punainen välitila** (kaikki samasta syystä: ei S2:n paluuaaltokorjausta):
+**Paluuaaltokorjaus omistajuusmalliin (29.11.2026, haara `wp/dsp-tasanne`):** alla oleva
+punainen välitila on korjattu. Juurisyyt olivat letku irti -testi (aallon huippu
+ilmanpaineessa) ja pelkkä pudotusvertailu omistajuudessa (edeltävän sylinterin aallon lasku);
+korjaus [firmware.md](firmware.md) §4.2, mittaukset [dsp-kartoitus.md](dsp-kartoitus.md) §8.
+Kaikki 15 natiivihakemistoa (360 testiä, uusi `test_return_wave_with_crosstalk_locks_on_intake`),
+goldenit 4/4 (`.expect` ennallaan), GCC 8.4, Python 19 ja `esp32dev_adc` (RAM 121 064 t,
++24 t; flash 921 013 t, +420 t) vihreinä. Kartoitus: väärä tuomio ja väärä rpm 0 solua;
+**avoinna** 5 solua (`base` −55, `peak` 40–60, enimmäkseen `xtalk` ≥ 0,3, sekä
+3000 / 0 / 60 / −55), joissa M tai C lukittui mutta N ei (dsp-kartoitus.md §8). WP-2c-penkki
+= haara, S2-penkki = master.
+
+**Tunnettu punainen välitila** (ennen paluuaaltokorjausta; kaikki samasta syystä: ei S2:n
+paluuaaltokorjausta):
 - `test_dsp`: `test_return_wave_plateau_keeps_lock`
 - golden `sim_return_wave_h1` (`test_replay` + `tools/replay --expect`)
 - `test_integration`: `test_row10_saturation_flag_on_clipped_peaks`

@@ -195,6 +195,18 @@
 //  - Viive: sykli kirjataan, kun sen päättänyt pulssi on noussut takaisin
 //    merkkitasolle, ~15-20 ms imun keskikohdan jälkeen; uusi kierrosluku
 //    näkyy noin yhden uuden jakson päästä.
+//  - Positiivinen paluuaalto (EngineSim peak, 29.11.2026; tools/dsp_sweep,
+//    600-3000 rpm x xtalk 0/0,15/0,3/0,5 x peak 0/20/40/60 x base
+//    -10/-30/-55, 8 siementä, docs/dsp-kartoitus.md §8): väärä tuomio, väärä
+//    rpm_too_high ja yli 5 %:n rpm-virhe 0 solua 288:sta (7fdc0cb: 6 / 11 /
+//    28); lukitusosuus alle 50 % 9 solussa (3b1f5bd: 113), kaikki base -55
+//    tai xtalk 0,5 ja peak >= 40, sekä 3000 / 0 / 60 / -55. Tiukka
+//    tarkistus (test_return_wave_with_crosstalk_locks_on_intake, 6 solua x 4
+//    siementä, xtalk 0-0,5): väärät 0, kanavan rpm <= 0,17 %. Golden
+//    sim_return_wave_h1 lukittuu 4,42 s:ssa (900 rpm, base -30, peak 40).
+//    Yllä olevat luvut mitattiin ennen paluuaaltokorjausta (3b1f5bd);
+//    test_dsp:n mittausrivit ovat sen jälkeen samat paitsi rpm max xtalk
+//    0,3:n alipaineaskeleessa ja -rampissa 1,007 -> 1,009-1,010 x.
 //
 // Suunnittelurajat:
 //  - xtalk 0,5 (omistajuuden marginaali 1 - xtalk >= 0,5 > kOwnMargin)
@@ -223,7 +235,12 @@
 //    kPa) ilmanpaineen alapuolella: lähes täydellä kaasulla (alipaine < 12
 //    kPa) takaisinkytkennän askel on vastaavasti pieni. Kanava, joka on
 //    synkronointivirheen vuoksi yli 12 kPa muita korkeammalla JA lähellä
-//    ilmanpainetta, tulkittaisiin irrotetuksi.
+//    ilmanpainetta, tulkittaisiin irrotetuksi. Muiden kanavien on lisäksi
+//    oltava kahden viimeisimmän oman pulssivälinsä ajan yli kVentKpa
+//    irrotetun alapuolella: jos niiden paluuaalto käy lähellä ilmanpainetta
+//    (base -30, peak >= 20), irrotettua letkua ei tunnisteta tasostaan, ja
+//    takaisinkytkennän askel kulkee tavallisena ehdokkaana omistajuuden läpi
+//    (ei mitattu; FaultHose tulee statuksen tasosta, rivi 6).
 //  - Heikko sylinteri (0,3-0,5 x muiden syvyydestä): oikein xtalk 0,5:een
 //    asti käynnistyksissä ja 0,3:een asti käytössä; sen oma kanava saa jäädä
 //    ilman has_pulsea (pikablipeissä ja 4500-6000 rpm:llä se putoaa usein),
