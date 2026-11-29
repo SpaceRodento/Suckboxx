@@ -142,7 +142,10 @@ DSP EngineSim-penkissä (16 siementä, ennen → nyt): rpm-pudotus 3000 → 850 
    + peak 60 600–900 rpm:ssä ei anna rpm:ää lainkaan. Vika on vanha (S2 ei muuta sitä).
    Tasauskanavista ei ole tietoa (D6, SE-letkut puristetaan kiinni, D16), joten ensimmäinen
    moottorinauhoitus ratkaisee, onko tämä todellinen. Yöpaketti S16. S2 korjasi pelkän
-   paluuaallon (Valmiit-taulukko).
+   paluuaallon (Valmiit-taulukko). Kartoitustyökalu ja lähtötaso 29.11.2026:
+   [dsp-kartoitus.md](dsp-kartoitus.md). Statuksen tilasta mitattuna 1500 rpm:n monistus
+   näyttää rivin 9 ("Säädä joutokäynnillä"), ei vihreää. Väärä tuomio syntyy vasta
+   `xtalk` 0,5:llä (600–900 rpm, `peak` 60).
 7. **ESPAsyncWebServer:** `_onDisconnect`in kilpatilanne on auki myös kirjaston mainissa
    (26.10.2026). Aiempi kahden rivin ehdotus (`_lockmq` `_onDisconnect`issa) on R13:n mukaan
    vajaa: lukko on vapautettava ennen `_handleDisconnect`ia, ja `connected()` lukee `_client`in

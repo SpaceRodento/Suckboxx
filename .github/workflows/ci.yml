@@ -122,3 +122,11 @@ jobs:
         run: pip install numpy scipy
       - name: unittest tools/test_*.py
         run: python3 -m unittest discover -s tools -p 'test_*.py'
+      # DSP:n kartoitustyökalu (docs/dsp-kartoitus.md): käännös ASan/UBSanilla ja
+      # yhden solun savuajo, joka kaatuu myös peili-DSP:n poikkeamaan (koodi 3).
+      # Ei riipu Pythonista, joten vain yhdessä matriisin jäsenessä.
+      - name: tools/dsp_sweep (käännös ja savuajo)
+        if: matrix.python == '3.14'
+        run: |
+          bash tools/dsp_sweep/build.sh
+          tools/dsp_sweep/build/dsp_sweep sweep --rpm 900 --xtalk 0.3 --peak 40 --base -30 --seeds 1
